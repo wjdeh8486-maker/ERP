@@ -5936,19 +5936,19 @@ function obsData_(){
   var md=(typeof mainData!=="undefined" && Array.isArray(mainData))?mainData:[], G={}, today=insplistYmd_(new Date()), insp=(typeof insplistInspDates_==="function")?insplistInspDates_():{};
   var QC={ "수입":1, "외관":1, "측정":1, "비젼":1 };
   md.forEach(function(r){ var no=String(r.orderNo||"").trim(); if(!no) return; var b=obsBase_(no), g=G[b];
-    if(!g) g=G[b]={ base:b, cust:{}, pj:{}, po:{}, n:0, qty:0, st:{ "생산":0, "QC":0, "재고":0, "출고":0, "완료":0, "기타":0 }, qcd:{ "수입":0, "외관":0, "측정":0, "비젼":0 }, dmin:"", dmax:"", late:0, insp:"" };
+    if(!g) g=G[b]={ base:b, cust:{}, pj:{}, po:{}, dw:{}, n:0, qty:0, st:{ "생산":0, "QC":0, "재고":0, "출고":0, "완료":0, "기타":0 }, qcd:{ "수입":0, "외관":0, "측정":0, "비젼":0 }, dmin:"", dmax:"", late:0, insp:"" };
     var st=""; try{ st=computeProductStatus(r)||""; }catch(_){} var due=insplistYmd_(r.dueDate)||"";
-    g.n++; g.qty+=Number(r.qty)||0; if(r.customer) g.cust[r.customer]=1; if(r.projectNo) g.pj[String(r.projectNo).trim()]=1; if(r.prpo) g.po[String(r.prpo).trim()]=1;
+    g.n++; g.qty+=Number(r.qty)||0; if(r.customer) g.cust[r.customer]=1; var pjv=String(r.vendor||r.projectNo||"").trim(); if(pjv) g.pj[pjv]=1; if(r.prpo) g.po[String(r.prpo).trim()]=1; var dwv=String(r.oldDrawingNo||r.partNo||"").trim(); if(dwv) g.dw[dwv]=1;   // [수정] PROJECT NO. = vendor 칸
     if(QC[st]){ g.st.QC++; g.qcd[st]++; } else if(g.st[st]!=null) g.st[st]++; else g.st["기타"]++;
     var open=!(st==="출고"||st==="완료");
     if(due && open){ if(!g.dmin || due<g.dmin) g.dmin=due; if(!g.dmax || due>g.dmax) g.dmax=due; if(due<today) g.late++; }
-    if(r.projectNo){ var k=dispatchProjBase_(r.projectNo); if(insp[k] && (!g.insp || insp[k]>g.insp)) g.insp=insp[k]; } });
+    if(pjv){ var k=dispatchProjBase_(pjv); if(insp[k] && (!g.insp || insp[k]>g.insp)) g.insp=insp[k]; } });
   return Object.keys(G).map(function(k){ var g=G[k]; g.open=g.n-g.st["출고"]-g.st["완료"]; return g; }); }
 function obsOpen_(){
   var E=qmsEsc_, old=document.getElementById("obs-ov"); if(old) old.remove();
   var ov=document.createElement("div"); ov.id="obs-ov"; ov.className="sd-ov";
   ov.innerHTML='<div class="sd-pop" style="width:min(1300px,98vw);max-height:94vh;display:flex;flex-direction:column;"><div class="sd-ph"><b>📊 관리번호별 요약</b><button type="button" data-x="close">닫기 ✕</button></div>'
-    +'<div style="padding:10px 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-bottom:1px solid #EAECF0;"><input id="obs-q" placeholder="관리번호·PROJECT·PO 검색 (예: 26-164, QXP831250)" value="'+E(__obs.q)+'" style="flex:1;min-width:220px;padding:8px 10px;border:1px solid #D0D5DD;border-radius:8px;font-size:13px;">'
+    +'<div style="padding:10px 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-bottom:1px solid #EAECF0;"><input id="obs-q" placeholder="관리번호·PROJECT·도번·PO 검색 (예: 26-164, QXP831250, 56126-00)" value="'+E(__obs.q)+'" style="flex:1;min-width:220px;padding:8px 10px;border:1px solid #D0D5DD;border-radius:8px;font-size:13px;"><button type="button" id="obs-go" style="border:none;background:#101828;color:#fff;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer;">🔍 검색</button>'
     +'<select id="obs-sort" style="padding:7px;border:1px solid #D0D5DD;border-radius:8px;"><option value="due">최종납기 빠른 순</option><option value="late">지연 많은 순</option><option value="qc">품질검사대기 많은 순</option><option value="base">관리번호 순</option></select>'
     +'<label style="font-size:12.5px;display:flex;align-items:center;gap:4px;"><input type="checkbox" id="obs-done"'+(__obs.done?' checked':'')+'> 다 나간 관리번호 포함</label>'
     +'<button type="button" data-x="xlsx" style="border:1px solid #D0D5DD;background:#fff;border-radius:8px;padding:7px 12px;font-weight:700;cursor:pointer;">⬇ 엑셀</button></div>'
@@ -5956,7 +5956,7 @@ function obsOpen_(){
   document.body.appendChild(ov); var sel=ov.querySelector("#obs-sort"); sel.value=__obs.sort;
   var paint=function(){ var L=obsData_(), q=String(__obs.q||"").trim().toUpperCase();
     if(!__obs.done) L=L.filter(function(g){ return g.open>0; });
-    if(q) L=L.filter(function(g){ return (g.base+" "+Object.keys(g.pj).join(" ")+" "+Object.keys(g.po).join(" ")+" "+Object.keys(g.cust).join(" ")).toUpperCase().indexOf(q)>=0; });
+    if(q) L=L.filter(function(g){ return (g.base+" "+Object.keys(g.pj).join(" ")+" "+Object.keys(g.dw).join(" ")+" "+Object.keys(g.po).join(" ")+" "+Object.keys(g.cust).join(" ")).toUpperCase().indexOf(q)>=0; });
     var S=__obs.sort; L.sort(function(a,b){ if(S==="late") return b.late-a.late || String(a.dmin||"9").localeCompare(String(b.dmin||"9"));
       if(S==="qc") return b.st.QC-a.st.QC; if(S==="base") return a.base.localeCompare(b.base, undefined, { numeric:true }); return String(a.dmin||"9999").localeCompare(String(b.dmin||"9999")) || a.base.localeCompare(b.base); });
     ov.__rows=L; var today=insplistYmd_(new Date()), T={ n:0, p:0, qc:0, s:0, o:0, d:0, late:0 };
@@ -5965,11 +5965,11 @@ function obsOpen_(){
     var keys=function(o, n){ var k=Object.keys(o); return k.length>n?E(k.slice(0,n).join(", "))+' <small style="color:#667085;">외 '+(k.length-n)+'</small>':E(k.join(", ")); };
     ov.querySelector("#obs-body").innerHTML='<div style="font-size:12.5px;color:#475467;margin:8px 0;">관리번호 <b>'+L.length+'</b>개 · 품목 '+T.n+' · 생산 '+T.p+' · <b style="color:#B54708;">품질검사대기 '+T.qc+'</b> · 재고 '+T.s+' · 출고 '+T.o+' · 완료 '+T.d+(T.late?' · <b style="color:#D92D20;">납기 지남 '+T.late+'</b>':'')+' — 줄을 누르면 MAIN에서 그 관리번호로 검색</div>'
       +'<table style="width:100%;min-width:1060px;border-collapse:collapse;font-size:13px;"><thead><tr style="background:#F2F4F7;position:sticky;top:0;z-index:1;">'
-      +["관리번호","고객","PROJECT","PO","품목","생산","품질검사대기","재고","출고","완료","진행","검수일","최종납기","납기 지남"].map(function(t){ return '<th style="padding:8px 6px;border-bottom:2px solid #D0D5DD;font-size:12px;color:#344054;white-space:nowrap;">'+t+'</th>'; }).join("")+'</tr></thead><tbody>'
+      +["관리번호","고객","PROJECT","도번","품목","생산","품질검사대기","재고","출고","완료","진행","검수일","최종납기","납기 지남"].map(function(t){ return '<th style="padding:8px 6px;border-bottom:2px solid #D0D5DD;font-size:12px;color:#344054;white-space:nowrap;">'+t+'</th>'; }).join("")+'</tr></thead><tbody>'
       +(L.length?L.map(function(g, i){ var pct=g.n?Math.round((g.st["출고"]+g.st["완료"])/g.n*100):0, qcT=Object.keys(g.qcd).filter(function(k){ return g.qcd[k]; }).map(function(k){ return k+" "+g.qcd[k]; }).join(" · ");
         var dueTxt=g.dmin?(g.dmin===g.dmax?g.dmin:g.dmin+' ~ '+g.dmax.slice(5)):'-', dueLate=g.dmin && g.dmin<today, inspLate=g.insp && g.insp<today && g.open;
         return '<tr data-obs="'+i+'" style="border-bottom:1px solid #EAECF0;cursor:pointer;" onmouseover="this.style.background=\'#F5F8FF\'" onmouseout="this.style.background=\'\'">'
-          +'<td style="padding:8px 6px;text-align:center;font-weight:800;white-space:nowrap;">'+E(g.base)+'</td><td style="text-align:center;white-space:nowrap;">'+keys(g.cust,1)+'</td><td style="text-align:center;font-size:12px;">'+keys(g.pj,1)+'</td><td style="text-align:center;font-size:12px;">'+keys(g.po,1)+'</td>'
+          +'<td style="padding:8px 6px;text-align:center;font-weight:800;white-space:nowrap;">'+E(g.base)+'</td><td style="text-align:center;white-space:nowrap;">'+keys(g.cust,1)+'</td><td style="text-align:center;font-size:12px;">'+keys(g.pj,1)+'</td><td style="text-align:center;font-size:12px;" title="'+E(Object.keys(g.dw).join(", "))+'">'+keys(g.dw,2)+'</td>'
           +'<td style="text-align:center;font-weight:800;">'+g.n+'</td>'+cell(g.st["생산"],"#B42318")
           +'<td style="text-align:center;" title="'+E(qcT)+'">'+(g.st.QC?'<b style="color:#B54708;">'+g.st.QC+'</b><div style="font-size:10.5px;color:#667085;">'+E(qcT)+'</div>':'<span style="color:#D0D5DD;">-</span>')+'</td>'
           +cell(g.st["재고"],"#175CD3")+cell(g.st["출고"],"#344054")+cell(g.st["완료"],"#067647")
@@ -5978,7 +5978,9 @@ function obsOpen_(){
           +'<td style="text-align:center;white-space:nowrap;'+(dueLate?'color:#D92D20;font-weight:700;':'')+'">'+E(dueTxt)+'</td>'+cell(g.late,"#D92D20",true)+'</tr>'; }).join("")
         :'<tr><td colspan="14" style="padding:30px;text-align:center;color:#98A2B3;">'+((typeof mainData!=="undefined" && mainData && mainData.length)?'해당하는 관리번호가 없습니다':'MAIN 데이터를 불러오는 중입니다 — 잠시 후 다시 열어 주세요')+'</td></tr>')+'</tbody></table>'; };
   paint();
-  var t=null; ov.querySelector("#obs-q").addEventListener("input", function(e){ __obs.q=e.target.value; clearTimeout(t); t=setTimeout(paint, 200); });
+  ov.querySelector("#obs-q").addEventListener("keydown", function(e){ if(e.key==="Enter"){ __obs.q=e.target.value; paint(); } });   // [수정] 엔터를 눌러야 검색 (글자마다 반응 X)
+  ov.querySelector("#obs-go").addEventListener("click", function(){ __obs.q=ov.querySelector("#obs-q").value; paint(); });
+  if(typeof qmsLoadSchedShared_==="function") qmsLoadSchedShared_(function(){ if(document.getElementById("obs-ov")===ov) paint(); });   // [추가] 일정 달력(검수일)을 아직 안 불러왔으면 불러와서 다시 표시
   sel.addEventListener("change", function(){ __obs.sort=sel.value; paint(); });
   ov.querySelector("#obs-done").addEventListener("change", function(e){ __obs.done=e.target.checked; paint(); });
   ov.addEventListener("click", function(e){ var x=e.target.getAttribute && e.target.getAttribute("data-x"); if(e.target===ov || x==="close"){ ov.remove(); return; }
@@ -5986,9 +5988,9 @@ function obsOpen_(){
     var tr=e.target.closest && e.target.closest("[data-obs]"); if(tr){ var g=(ov.__rows||[])[+tr.getAttribute("data-obs")]; if(!g) return; ov.remove();
       try{ var inp=document.getElementById("main-searchInput")||document.querySelector("#main-searchGroup input[type=text], #main-searchGroup input:not([type])"); if(inp){ inp.value=g.base; inp.dispatchEvent(new Event("input",{bubbles:true})); var bt=document.getElementById("main-searchBtn"); if(bt) bt.click(); else inp.dispatchEvent(new KeyboardEvent("keydown",{ key:"Enter", bubbles:true })); } }catch(_){} } }); }
 function obsXlsx_(L){ if(typeof XLSX==="undefined"){ alert("엑셀 모듈을 불러오는 중입니다. 잠시 후 다시 눌러 주세요."); return; }
-  var A=[["관리번호","고객","PROJECT","PO","품목 수","생산","품질검사대기","(수입·외관·측정·비젼)","재고","출고","완료","진행률(%)","검수일","최종납기(빠른)","최종납기(늦은)","납기 지남"]];
-  L.forEach(function(g){ A.push([g.base, Object.keys(g.cust).join(", "), Object.keys(g.pj).join(", "), Object.keys(g.po).join(", "), g.n, g.st["생산"], g.st.QC, Object.keys(g.qcd).filter(function(k){ return g.qcd[k]; }).map(function(k){ return k+" "+g.qcd[k]; }).join(" · "), g.st["재고"], g.st["출고"], g.st["완료"], g.n?Math.round((g.st["출고"]+g.st["완료"])/g.n*100):0, g.insp||"", g.dmin||"", g.dmax||"", g.late]); });
-  var ws=XLSX.utils.aoa_to_sheet(A); ws["!cols"]=[10,10,22,14,7,6,10,22,6,6,6,8,11,12,12,8].map(function(w){ return { wch:w }; });
+  var A=[["관리번호","고객","PROJECT","도번","PO","품목 수","생산","품질검사대기","(수입·외관·측정·비젼)","재고","출고","완료","진행률(%)","검수일","최종납기(빠른)","최종납기(늦은)","납기 지남"]];
+  L.forEach(function(g){ A.push([g.base, Object.keys(g.cust).join(", "), Object.keys(g.pj).join(", "), Object.keys(g.dw).join(", "), Object.keys(g.po).join(", "), g.n, g.st["생산"], g.st.QC, Object.keys(g.qcd).filter(function(k){ return g.qcd[k]; }).map(function(k){ return k+" "+g.qcd[k]; }).join(" · "), g.st["재고"], g.st["출고"], g.st["완료"], g.n?Math.round((g.st["출고"]+g.st["완료"])/g.n*100):0, g.insp||"", g.dmin||"", g.dmax||"", g.late]); });
+  var ws=XLSX.utils.aoa_to_sheet(A); ws["!cols"]=[10,10,22,30,14,7,6,10,22,6,6,6,8,11,12,12,8].map(function(w){ return { wch:w }; });
   Object.keys(ws).forEach(function(k){ if(k.charAt(0)==="!") return; var c=XLSX.utils.decode_cell(k); ws[k].s={ alignment:{ horizontal:"center", vertical:"center", wrapText:true }, border:{ top:{style:"thin",color:{rgb:"98A2B3"}}, bottom:{style:"thin",color:{rgb:"98A2B3"}}, left:{style:"thin",color:{rgb:"98A2B3"}}, right:{style:"thin",color:{rgb:"98A2B3"}} }, font:{ bold:c.r===0 }, fill:c.r===0?{ fgColor:{ rgb:"E4ECF7" } }:undefined }; });
   var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "관리번호별 요약"); XLSX.writeFile(wb, "관리번호별요약_"+insplistYmd_(new Date())+".xlsx"); }
 // ===== [추가] MAIN 목록 크게 보기 — 위쪽 안내문·카드 높이를 줄이고, 목록을 화면 끝까지 채움(머리글 고정) =====
