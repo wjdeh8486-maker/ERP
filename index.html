@@ -11529,6 +11529,10 @@ function buildWaitInspIndex(){
   const processQtyMap = new Map();   // 도면번호 → 2026년 대기공정(사상/E.P/CP/폴리싱/외주가공 종료 등) 수량 합
   const inspQtyMap = new Map();      // 도 번 → 2026년 검사수 합
   const lastRegMap = new Map();      // 도면번호 → 최종 등록일자
+  const firstRegMap = new Map();     // [추가] 도면번호 → 미납품 주문 중 가장 빠른 등록일자 (이날 이후 검사분만 차감)
+  // [수정] 납품완료된 주문(관리번호-순번)은 수입검사 대기에서 제외 — MES 공정이 사상·CP 등에 멈춰 있어도 이미 나간 제품
+  const doneOrd = new Set();
+  try{ (typeof mainData!=="undefined" && mainData ? mainData : []).forEach(function(m){ if(String(m.shipped||"")==="납품완료"){ var o=String(m.orderNo||"").trim().toUpperCase(); if(o) doneOrd.add(o); } }); }catch(_){}
   if(processData && processData.length){
     for(const p of processData){
       const regYear = String(p["등록일자"] || "").split("-")[0];
@@ -11537,17 +11541,21 @@ function buildWaitInspIndex(){
       if(!isWaitTargetProcess(cp)) continue;
       const dn = String(p["도면번호"] || "").trim();
       if(!dn) continue;
+      const on = (String(p["관리번호"]||"").trim()+"-"+String(p["순번"]||"").trim()).toUpperCase();
+      if(doneOrd.has(on)) continue;   // 납품완료 제외
       processQtyMap.set(dn, (processQtyMap.get(dn) || 0) + Number(p["수량"] || 0));
       const rd = String(p["등록일자"] || "").slice(0, 10);
       if(rd && rd > (lastRegMap.get(dn) || "")) lastRegMap.set(dn, rd);
+      if(rd && (!firstRegMap.get(dn) || rd < firstRegMap.get(dn))) firstRegMap.set(dn, rd);
     }
   }
+  const inspOk = function(dn, d){ var f=firstRegMap.get(dn); return !!f && String(d||"").slice(0,10) >= f; };   // [추가] 남은(미납품) 주문 등록 이후 검사분만 차감
   if(incomingInspectionData && incomingInspectionData.length){
     for(const i of incomingInspectionData){
       const inspectYear = String(i["검사일"] || "").split("-")[0];
       if(inspectYear !== "2026") continue;
       const dn = String(i["도 번"] || i["도번"] || "").trim();
-      if(!dn) continue;
+      if(!dn || !inspOk(dn, i["검사일"])) continue;
       inspQtyMap.set(dn, (inspQtyMap.get(dn) || 0) + Number(i["검사수"] || 0));
     }
   }
@@ -11557,7 +11565,7 @@ function buildWaitInspIndex(){
       const inspectYear = String(i["검사일"] || "").split("-")[0];
       if(inspectYear !== "2026") continue;
       const dn = String(i["도 번"] || i["도번"] || "").trim();
-      if(!dn) continue;
+      if(!dn || !inspOk(dn, i["검사일"])) continue;
       inspQtyMap.set(dn, (inspQtyMap.get(dn) || 0) + Number(i["검사수"] || 0));
     }
   }
@@ -16978,7 +16986,7 @@ function iaFlags_(type, r, dupSet){
 function iaRows_(){
   var f=__ia.f, out=[];
   IA_TYPES.forEach(function(t){ if(f.t && f.t!==t[0]) return; var rows=__ia.data[t[0]]||[];
-    var dupSet={}; try{ (insDupListInRows_(rows, t[0])||[]).forEach(function(dd){ var nd=insNormDraw_(dd.draw); rows.forEach(function(r){ if(insNormDraw_(r.draw)===nd && insSnFull_(r.sn).indexOf(dd.sn)>=0 && !insIsReinsp_(r)) dupSet[r._id]=1; }); }); }catch(_){}
+    var dupSet={}; try{ (insDupListInRows_(rows, t[0])||[]).forEach(function(dd){ var nd=insNormDraw_(dd.draw); rows.forEach(function(r){ if(insIsReinsp_(r)) return; if(dd.nosn){ if(!insSnFull_(r.sn).length && insNoSnKey_(r, t[0])===dd.nosn) dupSet[r._id]=1; return; } if(insNormDraw_(r.draw)===nd && insSnFull_(r.sn).indexOf(dd.sn)>=0) dupSet[r._id]=1; }); }); }catch(_){}
     rows.forEach(function(r){ var d=String(r.insDate||"").slice(0,10); if(f.y && d.slice(0,4)!==f.y) return; if(f.m && d.slice(5,7)!==f.m) return;
       var q=String(f.q||"").trim().toUpperCase(); if(q && [r.draw,r.sn,r.outNo,r.note,r.vendor,r.act].join(" ").toUpperCase().indexOf(q)<0) return;
       var df=insRowDefect_(t[0], r); if(f.bad && !df) return; var fl=iaFlags_(t[0], r, dupSet); if(f.chk && !fl.length) return;
@@ -31745,6 +31753,9 @@ function insInit(){
     __ic.addEventListener("change", function(e){ try{ var t=e.target; if(insType!=="shipping" || !t || t.getAttribute("data-key")!=="seg" || t.getAttribute("data-opt")!=="재고") return; var ri=+t.getAttribute("data-ri");
       setTimeout(function(){ if(t.checked) insStkPendAdd_(ri); else { var r=insState.shipping.rows[ri], o=insStkPend_(); if(r && r._id && o[r._id]){ delete o[r._id]; insStkPendSave_(o); } } try{ insRender(); }catch(_){} }, 150); }catch(_){} });   // 체크 = 노란 표시(출력 대기), 해제 = 대기에서 빼기
     __ic.addEventListener("click", function(e){ var t=e.target; if(!t || !t.classList || !t.classList.contains("ins-stklbl")) return; e.preventDefault(); e.stopPropagation(); insStockLabelAsk_(+t.getAttribute("data-ri")); }); }
+  // [추가] S/N 없는 품목: 같은 도번 + 같은 검사일 + 같은 검사수(출하는 + 같은 구분) 줄이 이미 있으면 바로 알림 (시트 기록 + 이 PC 행)
+  if(__ic && !__ic.__nosnAsk){ __ic.__nosnAsk=true; __ic.addEventListener("change", function(e){ try{ var t=e.target; if(!t||!t.getAttribute) return; var key=t.getAttribute("data-key");
+    if(["draw","insCnt","insDate","sn","seg"].indexOf(key)<0 || ["incoming","shipping","measureS","measureL"].indexOf(insType)<0) return; var ri=+t.getAttribute("data-ri"); setTimeout(function(){ insNoSnAsk_(ri); }, 300); }catch(_){} }); }
   if(__ic && !__ic.__reinspAsk){ __ic.__reinspAsk=true; __ic.addEventListener("change", function(e){ try{
     if(insType!=="shipping") return; var t=e.target; if(!t||!t.getAttribute) return; var key=t.getAttribute("data-key"); if(key!=="draw"&&key!=="sn") return;
     var ri=+t.getAttribute("data-ri"); setTimeout(function(){ insReinspAsk_(ri); }, 250); }catch(_){} }); }
@@ -31776,13 +31787,14 @@ function insRender(){
   var cfg=insCfg(), leaves=insLeaves(cfg), rows=insState[insType].rows;
   // 중복은 검사일보 열 때(insDupScanAll_) 1회만 계산 → 배너 캐시만 읽음 (렌더 시 재계산 안 함)
   var __dupBanner=(window.__insDupBanner&&window.__insDupBanner[insType])||[];
-  var __dupSnSet={}; __dupBanner.forEach(function(d){ __dupSnSet[insNormDraw_(d.draw)+"|"+d.sn]=1; });
+  var __dupSnSet={}, __dupNoSn={}; __dupBanner.forEach(function(d){ if(d.nosn) __dupNoSn[d.nosn]=1; else __dupSnSet[insNormDraw_(d.draw)+"|"+d.sn]=1; });
   var __rowIsDup=function(r){
     if(insIsReinsp_(r)) return false;
     var dw=(typeof insNormDraw_==="function")?insNormDraw_(r.draw):String(r.draw||"").trim();
     if(!dw) return false;
     var sns=(typeof insSnFull_==="function")?insSnFull_(r.sn):[];
     for(var i=0;i<sns.length;i++){ if(__dupSnSet[dw+"|"+sns[i]]) return true; }
+    if(!sns.length){ var nk=insNoSnKey_(r, insType); if(nk && __dupNoSn[nk]) return true; }   // [추가] S/N 없는 줄 중복
     return false;
   };
   var __dupKeys=__dupBanner.map(function(d){ return insNormDraw_(d.draw)+"|"+d.sn; });
@@ -31966,7 +31978,7 @@ function insRender(){
     '<div style="background:#fff;border:1px solid #E6EBF2;border-radius:12px;padding:14px;">'
     + '<div style="font-weight:800;font-size:16px;color:#1F2A44;margin-bottom:4px;">'+insEsc(cfg.title)+'</div>'
     + '<div style="font-size:12px;color:#5A6478;margin-bottom:10px;">도번을 입력/스캔하면 자동으로 채워지고, 각 칸은 직접 수정할 수 있습니다. 체크박스는 엑셀에서 ■/□ 로 나옵니다.</div>'
-    + (__dupBanner.length?('<div style="background:#FDECEC;border:1px solid #E4B4B4;border-radius:8px;padding:9px 12px;margin-bottom:10px;color:#C0392B;font-weight:700;font-size:13px;">⚠ 중복 입력 '+__dupBanner.length+'건 '+insDupStateTxt_()+' <button type="button" onclick="insDupRescan_(insType)" style="margin:0 6px;padding:2px 8px;border:1px solid #E4B4B4;border-radius:6px;background:#fff;color:#B42318;font-weight:700;cursor:pointer;font-size:12px;">↻ 다시 확인</button>— 같은 도번+S/N이 여러 행에 있습니다. (납품 후 재입고해 다시 검사한 것이면 그 행 비고에 <b>재검사</b>라고 적으면 중복에서 빠집니다 · 폐기 후 같은 각인으로 재제작했으면 폐기한 행의 조치내용·비고에 <b>폐기</b>가 있으면 그 뒤 기록은 자동으로 빠집니다) 검사종합 이동 전 확인해 중복을 제거하세요.<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;">'+__dupBanner.slice(0,20).map(function(d){ return '<span style="display:inline-block;background:#fff;border:1px solid #E4B4B4;border-radius:6px;padding:3px 8px;font-weight:400;font-size:12px;white-space:nowrap;"><b style="color:#1F2A44;">'+insEsc(d.draw)+'</b> <span style="color:#8A93A6;">/</span> <b style="color:#C0392B;">'+insEsc(d.sn)+'</b>'+((d.dates&&d.dates.length)?' <span style="color:#8A93A6;">('+d.dates.slice().sort().map(function(x){ return String(x).slice(5).replace("-","."); }).join(", ")+(d.dates.length===1?' 같은 날 2건':'')+(d.items&&d.items.length?' · '+insEsc(d.items.join("·")):'')+')</span>':'')+'</span>'; }).join("")+(__dupBanner.length>20?'<span style="color:#8A1F1F;font-size:12px;align-self:center;">… 외 '+(__dupBanner.length-20)+'건</span>':'')+'</div></div>'):'')
+    + (__dupBanner.length?('<div style="background:#FDECEC;border:1px solid #E4B4B4;border-radius:8px;padding:9px 12px;margin-bottom:10px;color:#C0392B;font-weight:700;font-size:13px;">⚠ 중복 입력 '+__dupBanner.length+'건 '+insDupStateTxt_()+' <button type="button" onclick="insDupRescan_(insType)" style="margin:0 6px;padding:2px 8px;border:1px solid #E4B4B4;border-radius:6px;background:#fff;color:#B42318;font-weight:700;cursor:pointer;font-size:12px;">↻ 다시 확인</button>— 같은 도번+S/N이 여러 행에 있습니다 (S/N 없는 품목은 <b>같은 날·같은 검사수</b> 줄이 2개 이상 — 실제로 다른 LOT이면 비고에 <b>별도LOT</b>). (납품 후 재입고해 다시 검사한 것이면 그 행 비고에 <b>재검사</b>라고 적으면 중복에서 빠집니다 · 폐기 후 같은 각인으로 재제작했으면 폐기한 행의 조치내용·비고에 <b>폐기</b>가 있으면 그 뒤 기록은 자동으로 빠집니다) 검사종합 이동 전 확인해 중복을 제거하세요.<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;">'+__dupBanner.slice(0,20).map(function(d){ return '<span style="display:inline-block;background:#fff;border:1px solid #E4B4B4;border-radius:6px;padding:3px 8px;font-weight:400;font-size:12px;white-space:nowrap;"><b style="color:#1F2A44;">'+insEsc(d.draw)+'</b> <span style="color:#8A93A6;">/</span> <b style="color:#C0392B;">'+insEsc(d.sn)+'</b>'+((d.dates&&d.dates.length)?' <span style="color:#8A93A6;">('+d.dates.slice().sort().map(function(x){ return String(x).slice(5).replace("-","."); }).join(", ")+(d.dates.length===1?' 같은 날 2건':'')+(d.items&&d.items.length?' · '+insEsc(d.items.join("·")):'')+')</span>':'')+'</span>'; }).join("")+(__dupBanner.length>20?'<span style="color:#8A1F1F;font-size:12px;align-self:center;">… 외 '+(__dupBanner.length-20)+'건</span>':'')+'</div></div>'):'')
     + (__outNoOverList.length?('<div style="background:#FFF3E6;border:1px solid #F0C48A;border-radius:8px;padding:9px 12px;margin-bottom:10px;color:#B45309;font-weight:700;font-size:13px;">\u26A0 출고NO 중복/초과 '+__outNoOverList.length+'건 — 개별 출고NO(주문)의 배분 합계가 주문수량을 넘었습니다. (콤마·슬래시로 묶인 출고NO는 개별 주문으로 분해해 계산 · MAIN 수량 기준)<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;">'+__outNoOverList.slice(0,20).map(function(d){ return '<span style="display:inline-block;background:#fff;border:1px solid #F0C48A;border-radius:6px;padding:3px 8px;font-weight:400;font-size:12px;white-space:nowrap;"><b style="color:#1F2A44;">'+insEsc(d.outNo)+'</b> <span style="color:#8A93A6;">합</span> <b style="color:#B45309;">'+d.sum+'</b> &gt; 수량 '+d.qty+'</span>'; }).join("")+(__outNoOverList.length>20?'<span style="color:#8A5A00;font-size:12px;align-self:center;">… 외 '+(__outNoOverList.length-20)+'건</span>':'')+'</div></div>'):'')
     + (__gateBanner.length?('<div style="background:#FDECEC;border:1px solid #E4B4B4;border-radius:8px;padding:9px 12px;margin-bottom:10px;color:#B42318;font-weight:700;font-size:13px;">⛔ 출하 전 미검사 '+__gateBanner.length+'건 — 필수검사(치수·기능 등)가 끝나지 않은 제품입니다. 도번을 누르면 해당 행(빨간색)으로 이동합니다. <button type="button" onclick="insGateRecheck_()" title="저장해 둔 판정·서버 자료를 버리고 지금 다시 읽어 판정" style="margin-left:6px;padding:2px 8px;border:1px solid #E4B4B4;border-radius:6px;background:#fff;color:#B42318;font-weight:700;cursor:pointer;font-size:12px;">↻ 다시 확인</button><div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;">'+__gateBanner.slice(0,30).map(function(d){ return '<span onclick="insTapPinScrollTo_('+d.ri+')" style="cursor:pointer;display:inline-block;background:#fff;border:1px solid #E4B4B4;border-radius:6px;padding:3px 8px;font-weight:700;font-size:12px;white-space:nowrap;">'+insEsc(d.draw)+' · <span title="행 S/N: '+insEsc(String(d.sn||""))+'">'+insEsc(insGateMissTxt_(insState.shipping.rows[d.ri]||{})||d.miss.join(","))+'</span></span>'; }).join("")+'</div></div>'):'')
     + (__fnBanner.length?('<div style="background:#FFF3E6;border:1px solid #F5C08A;border-radius:8px;padding:9px 12px;margin-bottom:10px;color:#B45309;font-weight:700;font-size:13px;">⚠ 기능검사 미완료 '+__fnBanner.length+'건 — 필수검사 정의에서 기능검사(LEAK·FLOW·가압·진공) 대상인데 소형·대형 어디에도 체크가 없습니다(소형·대형 동일 표시). 도번을 누르면 해당 행(주황색)으로 이동합니다 — 다른 화면의 도번이면 그 화면으로 전환됩니다.<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;">'+__fnBanner.slice(0,30).map(function(d){ return '<span onclick="insFnGoto_(\''+d.type+'\','+d.ri+')" style="cursor:pointer;display:inline-block;background:#fff;border:1px solid #F5C08A;border-radius:6px;padding:3px 8px;font-weight:700;font-size:12px;white-space:nowrap;">'+insEsc(d.draw)+' · '+insEsc(d.miss.join(","))+(d.type!==insType?' <span style="font-weight:400;color:#8A93A6;">('+(d.type==="measureL"?"대형":"소형")+')</span>':'')+'</span>'; }).join("")+'</div></div>'):'')
@@ -35320,6 +35332,10 @@ function insItemsForType_(typeKey, r){
 }
 // [추가] 재검사 행: 비고에 "재검사"(또는 "재입고")라고 적은 행 — 납품 후 부적합으로 재입고된 제품을 다시 검사한 기록
 //        같은 도번+S/N이 이미 있어도 중복으로 보지 않고, 출고NO 초과·완료수량 계산에서도 빼서 두 번 세지 않음
+// [추가] S/N 없는 줄의 중복 판정 키 — 도번|검사일|검사수(|출하 구분). 검사수 0·날짜 없음·비고 '별도LOT'은 판정 안 함
+function insNoSnKey_(r, typeKey){ if(!r) return ""; var dw=insNormDraw_(r.draw), dt=String(r.insDate||"").trim().slice(0,10), c=Number(r.insCnt)||0; if(!dw || !dt || c<=0 || /별도\s*LOT/i.test(String(r.note||""))) return "";
+  var ex=""; try{ ex=(typeKey==="shipping")?String(r.seg||"").replace(/\s/g,""):((insItemsForType_(typeKey, r)||[]).join(",")); }catch(_){}   // 수입·측정은 검사항목이 다르면(분할검사) 중복 아님
+  return dw+"|"+dt+"|"+c+"|"+ex; }
 function insIsReinsp_(r){ return !!(r && /재검사|재입고/.test(String(r.note||""))); }
 // [추가] 폐기 후 같은 각인(S/N)으로 재제작 — 치수 조치내용·비고에 '폐기'가 있는 행이 있으면, 그 날짜까지의 기록은 '폐기된 제품', 이후 기록은 '재제작품'으로 나눠 중복 판정
 //   수입·측정·출하 모든 검사일보(시트 사본 + 이 PC 행)에서 폐기 기록을 모아 씀 → 측정에서 폐기했으면 수입검사 중복도 같이 풀림
@@ -35414,6 +35430,28 @@ function insStockLabelAsk_(ri){
   document.body.appendChild(ov);
   setTimeout(function(){ var i=ov.querySelector("#ins-stklbl-n"); if(i){ i.focus(); i.select(); } }, 50);
 }
+// [추가] S/N 없는 줄 중복 입력 알림 — 같은 키(도번|검사일|검사수|출하 구분)의 다른 줄이 시트·이 PC에 있으면 팝업
+function insNoSnAsk_(ri){ var ty=insType, rows=insState[ty] && insState[ty].rows, row=rows && rows[ri]; if(!row || insIsReinsp_(row)) return;
+  if(insSnFull_(row.sn).length) return; var nk=insNoSnKey_(row, ty); if(!nk) return;
+  window.__insNoSnAsked=window.__insNoSnAsked||{}; var akey=(row._id||ri)+"|"+nk; if(window.__insNoSnAsked[akey]) return;
+  var ids={}, ck={}, hit=[]; var cks=function(r){ return [String(r.insDate||"").slice(0,10), insNormDraw_(r.draw), String(r.sn||"").replace(/\s+/g,""), Number(r.insCnt)||0].join("|"); };
+  rows.forEach(function(r){ if(!r) return; if(r._id) ids[r._id]=1; ck[cks(r)]=(ck[cks(r)]||0)+1; if(r!==row && !insIsReinsp_(r) && !insSnFull_(r.sn).length && insNoSnKey_(r, ty)===nk) hit.push(r); });
+  var sh=(window.__insDupCache && window.__insDupCache[ty])||[]; sh.forEach(function(r){ if(!r || (r._id && ids[r._id]) || (r.__genId && ck[cks(r)]) || (insDeletedIds && r._id && insDeletedIds[r._id])) return; if(!insIsReinsp_(r) && !insSnFull_(r.sn).length && insNoSnKey_(r, ty)===nk) hit.push(r); });
+  if(!hit.length) return; window.__insNoSnAsked[akey]=1;
+  var E=function(v){ return String(v==null?"":v).replace(/&/g,"&amp;").replace(/</g,"&lt;"); };
+  var old=document.getElementById("ins-nosn-ov"); if(old) old.remove();
+  var ov=document.createElement("div"); ov.id="ins-nosn-ov"; ov.style.cssText="position:fixed;inset:0;z-index:100080;background:rgba(16,24,40,.45);display:flex;align-items:center;justify-content:center;";
+  ov.innerHTML='<div style="background:#fff;border-radius:14px;width:min(480px,94vw);box-shadow:0 12px 40px rgba(0,0,0,.3);overflow:hidden;font-size:14px;color:#101828;">'
+    +'<div style="padding:14px 18px;background:#B42318;color:#fff;font-weight:800;">⚠ 중복 입력 같습니다</div><div style="padding:16px 18px;line-height:1.6;">'
+    +'<b>'+E(row.draw)+'</b> · <b>'+E(String(row.insDate||"").slice(0,10))+'</b> · 검사수 <b>'+E(row.insCnt)+'</b>'+(ty==="shipping"&&row.seg?' · '+E(row.seg):'')+' 줄이 이미 <b>'+hit.length+'건</b> 있습니다.'
+    +'<div style="margin:8px 0;padding:8px 12px;background:#F9FAFB;border-radius:8px;font-size:13px;">S/N이 없는 품목이라 같은 날·같은 수량 줄은 같은 제품을 두 번 입력한 것으로 봅니다. 이 줄을 지우거나 수량·날짜를 고쳐 주세요.</div>'
+    +'<span style="color:#667085;font-size:12.5px;">같은 날 실제로 <b>다른 LOT</b>을 같은 수량으로 검사한 것이면 [별도 LOT]을 누르세요 — 비고에 <b>별도LOT</b>이 기록되어 중복에서 빠집니다.</span></div>'
+    +'<div style="display:flex;gap:8px;justify-content:flex-end;padding:0 18px 16px;"><button type="button" data-x="lot" style="padding:9px 16px;border:1px solid #D0D5DD;border-radius:9px;background:#fff;font-weight:700;cursor:pointer;">별도 LOT</button>'
+    +'<button type="button" data-x="ok" style="padding:9px 16px;border:0;border-radius:9px;background:#B42318;color:#fff;font-weight:700;cursor:pointer;">확인 — 고칠게요</button></div></div>';
+  ov.addEventListener("click", function(e){ var x=e.target.getAttribute && e.target.getAttribute("data-x"); if(!(x==="ok" || x==="lot" || e.target===ov)) return;
+    if(x==="lot"){ var cur=String(row.note||"").trim(); row.note=cur?(cur+" 별도LOT"):"별도LOT"; var inp=document.querySelector('#insrep-content [data-ri="'+ri+'"][data-key="note"]'); if(inp) inp.value=row.note; try{ insSaveLocal(); }catch(_){} }
+    ov.remove(); try{ insDupRecalc_(ty); insRender(); }catch(_){} });
+  document.body.appendChild(ov); }
 // [추가] 재입고품 확인: 같은 도번+S/N의 과거 출하검사 기록을 찾아 안내 → "예"면 비고에 재검사
 function insReinspPast_(row){
   var dw=insNormDraw_(row.draw), sns=(typeof insSnFull_==="function")?insSnFull_(row.sn):[]; if(!dw || !sns.length) return [];
@@ -35457,6 +35495,7 @@ function insDupListInRows_(rows, typeKey){
     var dt=String(r.insDate||"").trim()||"(날짜없음)";
     var items=isSplit?insItemsForType_(typeKey, r):null;
     var sns=(typeof insSnFull_==="function")?insSnFull_(r.sn):[];
+    if(!sns.length){ var nk=insNoSnKey_(r, typeKey); if(nk){ if(!map["#NOSN|"+nk]) map["#NOSN|"+nk]={ draw:String(r.draw||"").trim(), sn:"S/N 없음 · "+(Number(r.insCnt)||0)+"개", nosn:nk, entries:[] }; map["#NOSN|"+nk].entries.push({ date:dt }); } return; }   // [추가] S/N 없는 품목: 같은 도번 + 같은 검사일 + 같은 검사수(출하는 + 같은 구분)가 2줄 이상이면 중복
     sns.forEach(function(sn){
       var k=dw+"|"+sn, gen=insScrapGen_(k, dt); if(gen) k+="#재제작"+gen;   // [추가] 폐기 후 재제작품은 따로 판정
       if(!map[k]) map[k]={ draw:String(r.draw||"").trim(), sn:sn, entries:[] };
@@ -35470,6 +35509,7 @@ function insDupListInRows_(rows, typeKey){
   Object.keys(map).forEach(function(k){
     var m=map[k];
     if(m.entries.length<2) return;   // 1건이면 중복 아님
+    if(m.nosn){ out.push({ draw:m.draw, sn:m.sn, dates:[m.entries[0].date], nosn:m.nosn, cnt:m.entries.length }); return; }
     // [추가] 출하검사: '재고'로 등록한 S/N을 나중에 '분출'(또는 비고 재고사용)로 내보낸 행은 같은 제품의 입고→출고 기록 → 한 쌍은 1건으로 봄
     if(typeKey==="shipping"){ var st=m.entries.filter(function(e){ return e.stk; }).map(function(e){ return e.date; }).sort(), ou=m.entries.filter(function(e){ return e.out && !e.stk; }).map(function(e){ return e.date; }).sort(), pairs=0, used={};
       st.forEach(function(sd){ for(var j=0;j<ou.length;j++){ if(!used[j] && ou[j]>=sd){ used[j]=1; pairs++; break; } } });
