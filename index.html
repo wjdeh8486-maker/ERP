@@ -6132,13 +6132,62 @@ function obsDetail_(g, today, fk){ var E=qmsEsc_, num=function(no){ var m=String
     +'<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;"><b style="font-size:14px;color:#1D2939;margin-right:4px;">'+E(g.base)+' · '+NM[fk]+' '+L.length+'건</b>'+chips+'<button type="button" data-obsmain="'+E(g.base)+'" style="margin-left:auto;border:1px solid #84ADFF;background:#fff;color:#175CD3;border-radius:7px;padding:3px 10px;font-size:12px;font-weight:700;cursor:pointer;">MAIN에서 보기 ↗</button></div>'
     +'<table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:13.5px;background:#fff;border:1px solid #EAECF0;"><colgroup>'+[10,7,12,11,16,11,5,13,9,6].map(function(w){ return '<col style="width:'+w+'%;">'; }).join("")+'</colgroup>'
     +'<thead><tr>'+["ORDER NO.","상태","PROJECT","도번","품명","외주발주","수량","현재 공정","최종납기","지남"].map(function(t){ return '<th style="padding:6px 3px;font-size:12.5px;font-weight:800;background:#344054 !important;color:#fff !important;">'+t+'</th>'; }).join("")+'</tr></thead><tbody>'+rows+'</tbody></table></td></tr>'; }
+// [추가] 화면 형식 그대로(관리번호 요약 줄 + 그 아래 품목 표) 엑셀 시트 — 품목 줄은 엑셀 묶음(+/-)으로 접고 펼 수 있음
+
+function obsXlsxDetailSheet_(L){ var today=insplistYmd_(new Date()), num=function(no){ var m=String(no).match(/-(\d+)$/); return m?+m[1]:0; };
+
+  var one=function(o){ var k=Object.keys(o); return k.length>1?k[0]+" 외 "+(k.length-1)+"건":(k[0]||""); };
+
+  var AL={ none:"미할당", part:"일부 할당", full:"할당", use:"사용" };
+
+  var A=[], S=[], R=[];   // A: 값, S: 줄 종류(h0 머리글 / g 요약 / h1 품목 머리글 / i 품목 / i2 끝난 품목 / b 빈 줄), R: 묶음 단계
+
+  var push=function(row, kind, lvl){ A.push(row); S.push(kind); R.push(lvl||0); };
+
+  push(["관리번호","고객","PROJECT","도번","품목","생산","품질검사대기","AL3003 할당","재고","출고","완료","진행(%)","검수일","최종납기","납기 지남(일)"], "h0");
+
+  L.forEach(function(g){ var qc=g.st.QC+(Object.keys(g.qcd).filter(function(k){ return g.qcd[k]; }).length?" ("+Object.keys(g.qcd).filter(function(k){ return g.qcd[k]; }).map(function(k){ return k+" "+g.qcd[k]; }).join(", ")+")":"");
+
+    var al=[]; if(g.al.none) al.push("미할당 "+g.al.none); if(g.al.part) al.push("일부 "+g.al.part); if(g.al.full) al.push("할당 "+g.al.full); if(g.al.use) al.push("사용 "+g.al.use);
+
+    push([g.base, one(g.cust), one(g.pj), one(g.dw), g.n, g.st["생산"]||"", g.st.QC?qc:"", al.join(" / "), g.st["재고"]||"", g.st["출고"]||"", g.st["완료"]||"", g.n?Math.round((g.st["출고"]+g.st["완료"])/g.n*100):0, g.insp||"", g.dmin||"", g.late?"+"+obsDays_(g.dmin, today)+"일":""], "g");
+
+    push(["","ORDER NO.","상태","PROJECT","도번","품명","외주발주","수량","현재 공정","최종납기","지남"], "h1", 1);
+
+    g.items.slice().sort(function(a,b){ return num(a.r.orderNo)-num(b.r.orderNo); }).forEach(function(x){ var r=x.r, done=(x.st==="출고"||x.st==="완료"), late=!done && x.due && x.due<today;
+
+      push(["", r.orderNo, (x.st||"-")+(x.al && x.al!=="done" && AL[x.al]?" / AL "+AL[x.al]:""), r.vendor||"", r.oldDrawingNo||r.partNo||"", r.partName||"", r.vendorName||"", Number(r.qty)||r.qty||"", obsProc_(r.orderNo), x.due||"", late?"+"+obsDays_(x.due, today)+"일":""], done?"i2":(x.st==="생산"?"ip":"i"), 1); });
+
+    push([], "b", 1); });
+
+  var ws=XLSX.utils.aoa_to_sheet(A), bd={ style:"thin", color:{ rgb:"98A2B3" } }, B={ top:bd, bottom:bd, left:bd, right:bd };
+
+  ws["!cols"]=[10,13,22,22,14,34,18,16,18,11,9,8,11,11,10].map(function(w){ return { wch:w }; });
+
+  ws["!rows"]=R.map(function(l, i){ var o={}; if(l) o.level=l; if(S[i]==="g") o.hpt=22; return o; });
+
+  Object.keys(ws).forEach(function(k){ if(k.charAt(0)==="!") return; var c=XLSX.utils.decode_cell(k), kind=S[c.r], st={ alignment:{ horizontal:"center", vertical:"center", wrapText:true }, font:{ name:"맑은 고딕", sz:10, color:{ rgb:"101828" } } };
+
+    if(kind==="h0" || kind==="h1"){ if(kind==="h1" && c.c===0){ ws[k].s={}; return; } st.fill={ patternType:"solid", fgColor:{ rgb:"344054" } }; st.font.color={ rgb:"FFFFFF" }; st.border=B; }
+
+    else if(kind==="g"){ st.fill={ patternType:"solid", fgColor:{ rgb:"EEF4FF" } }; st.font.bold=(c.c===0); st.font.sz=11; st.border=B; if(c.c===14 && ws[k].v) st.font.color={ rgb:"D92D20" }; if(c.c===5 && ws[k].v) st.font.color={ rgb:"B42318" }; }
+
+    else if(kind && kind.charAt(0)==="i"){ if(c.c===0){ ws[k].s={}; return; } st.border=B; if(kind==="i2") st.font.color={ rgb:"98A2B3" }; if(c.c===1) st.font.bold=true; if(c.c===5 || c.c===6) st.alignment.horizontal="left"; if(kind==="ip" && c.c===8){ st.font.color={ rgb:"B42318" }; st.font.bold=true; } if(c.c===10 && ws[k].v) st.font.color={ rgb:"D92D20" }; }
+
+    ws[k].s=st; });
+
+  ws["!outline"]={ above:true };
+
+  return ws; }
+
 function obsXlsx_(L){ if(typeof XLSX==="undefined"){ alert("엑셀 모듈을 불러오는 중입니다. 잠시 후 다시 눌러 주세요."); return; }
   var A=[["관리번호","고객","PROJECT","도번","PO","품목 수","생산","품질검사대기","(수입·외관·측정·비젼)","AL3003 미할당","AL3003 일부 할당","AL3003 할당 완료","AL3003 사용 완료","재고","출고","완료","진행률(%)","검수일","최종납기(빠른)","최종납기(늦은)","납기 지난 일수","납기 지난 품목"]];
   var one=function(o){ var k=Object.keys(o); return k.length>1?k[0]+" 외 "+(k.length-1)+"건":(k[0]||""); };   // [수정] 화면과 같이 첫 1개 + 외 n건
   L.forEach(function(g){ A.push([g.base, one(g.cust), one(g.pj), one(g.dw), one(g.po), g.n, g.st["생산"], g.st.QC, Object.keys(g.qcd).filter(function(k){ return g.qcd[k]; }).map(function(k){ return k+" "+g.qcd[k]; }).join(" · "), g.al.none||"", g.al.part||"", g.al.full||"", g.al.use||"", g.st["재고"], g.st["출고"], g.st["완료"], g.n?Math.round((g.st["출고"]+g.st["완료"])/g.n*100):0, g.insp||"", g.dmin||"", g.dmax||"", g.late?obsDays_(g.dmin, insplistYmd_(new Date())):"", g.late]); });
   var ws=XLSX.utils.aoa_to_sheet(A); ws["!cols"]=[10,10,22,30,14,7,6,10,22,6,6,6,8,11,12,12,8].map(function(w){ return { wch:w }; });
   Object.keys(ws).forEach(function(k){ if(k.charAt(0)==="!") return; var c=XLSX.utils.decode_cell(k); ws[k].s={ alignment:{ horizontal:"center", vertical:"center", wrapText:true }, border:{ top:{style:"thin",color:{rgb:"98A2B3"}}, bottom:{style:"thin",color:{rgb:"98A2B3"}}, left:{style:"thin",color:{rgb:"98A2B3"}}, right:{style:"thin",color:{rgb:"98A2B3"}} }, font:{ bold:false, color:{ rgb:c.r===0?"FFFFFF":"101828" } }, fill:c.r===0?{ patternType:"solid", fgColor:{ rgb:"344054" } }:undefined }; });
-  var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "관리번호별 요약"); XLSX.writeFile(wb, "관리번호별요약_"+insplistYmd_(new Date())+".xlsx"); }
+  var wb=XLSX.utils.book_new(); try{ XLSX.utils.book_append_sheet(wb, obsXlsxDetailSheet_(L), "관리번호별 상세"); }catch(e){ try{ console.warn("obs detail sheet", e); }catch(_){} }   // [추가] 화면 형식(요약+품목)
+  XLSX.utils.book_append_sheet(wb, ws, "관리번호별 요약"); XLSX.writeFile(wb, "관리번호별요약_"+insplistYmd_(new Date())+".xlsx"); }
 // ===== [추가] MAIN 목록 크게 보기 — 위쪽 안내문·카드 높이를 줄이고, 목록을 화면 끝까지 채움(머리글 고정) =====
 //   켜기/끄기: 목록 위 오른쪽 버튼 · PC 기준 저장(localStorage qmsMainCompact, 기본 켜짐) · 폭 900px 미만(폰 카드 보기)에는 높이 고정 안 함
 function mainCompactOn_(){ try{ return localStorage.getItem("qmsMainCompact")!=="0"; }catch(_){ return true; } }
