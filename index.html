@@ -31912,7 +31912,7 @@ function insInit(){
     __ic.addEventListener("click", function(e){ var t=e.target; if(!t || !t.classList || !t.classList.contains("ins-stklbl")) return; e.preventDefault(); e.stopPropagation(); insStockLabelAsk_(+t.getAttribute("data-ri")); }); }
   // [추가] S/N 없는 품목: 같은 도번 + 같은 검사일 + 같은 검사수(출하는 + 같은 구분) 줄이 이미 있으면 바로 알림 (시트 기록 + 이 PC 행)
   if(__ic && !__ic.__nosnAsk){ __ic.__nosnAsk=true; __ic.addEventListener("change", function(e){ try{ var t=e.target; if(!t||!t.getAttribute) return; var key=t.getAttribute("data-key");
-    if(["draw","insCnt","insDate","sn","seg"].indexOf(key)<0 || ["incoming","shipping","measureS","measureL"].indexOf(insType)<0) return; var ri=+t.getAttribute("data-ri"); setTimeout(function(){ insNoSnAsk_(ri); if(key==="sn"||key==="insCnt") insSnQtyAsk_(ri); }, 300); }catch(_){} }); }
+    if(["draw","insCnt","insDate","sn","seg","outNo"].indexOf(key)<0 || ["incoming","shipping","measureS","measureL"].indexOf(insType)<0) return; var ri=+t.getAttribute("data-ri"); setTimeout(function(){ insNoSnAsk_(ri); if(key==="sn"||key==="insCnt") insSnQtyAsk_(ri); if(key==="insCnt"||key==="draw"||key==="insDate") setTimeout(function(){ if(!document.getElementById("ins-snq-ov") && !document.getElementById("ins-nosn-ov")) insWaitOverAsk_(ri); }, 50); }, 300); }catch(_){} }); }
   if(__ic && !__ic.__reinspAsk){ __ic.__reinspAsk=true; __ic.addEventListener("change", function(e){ try{
     if(insType!=="shipping") return; var t=e.target; if(!t||!t.getAttribute) return; var key=t.getAttribute("data-key"); if(key!=="draw"&&key!=="sn") return;
     var ri=+t.getAttribute("data-ri"); setTimeout(function(){ insReinspAsk_(ri); }, 250); }catch(_){} }); }
@@ -35594,6 +35594,30 @@ function insStockLabelAsk_(ri){
   document.body.appendChild(ov);
   setTimeout(function(){ var i=ov.querySelector("#ins-stklbl-n"); if(i){ i.focus(); i.select(); } }, 50);
 }
+// [추가] 출하검사: 오늘 같은 도번 출하검사 입력 합계 > 크린룸 검사대기(아침 업로드) + 오늘 측정검사 양품 → 알림
+function insShipAvail_(draw, dt){ var nd=insNormDraw_(draw); var W=null; if(typeof mainData==="undefined" || !mainData) return null; var row=null;
+  for(var i=0;i<mainData.length;i++){ var m=mainData[i]; if(insNormDraw_(m.oldDrawingNo)===nd || insNormDraw_(m.partNo)===nd){ row=m; break; } } if(!row) return null;
+  var cw=0; try{ cw=Math.max(0, Number(computeWaitClean(row))||0); }catch(_){ return null; }
+  var meas=0, seen={}; ["measureS","measureL"].forEach(function(t){ var add=function(r){ if(!r || (r._id && seen[r._id])) return; if(r._id) seen[r._id]=1; if(insNormDraw_(r.draw)!==nd || String(r.insDate||"").slice(0,10)!==dt || insIsReinsp_(r)) return; var g=(r.goodCnt===""||r.goodCnt==null)?(Number(r.insCnt)||0):(Number(r.goodCnt)||0); meas+=g; };
+    ((insState[t]&&insState[t].rows)||[]).forEach(add); ((window.__insDupCache&&window.__insDupCache[t])||[]).forEach(function(r){ if(r && !r.__genId) add(r); }); });
+  return { cw:cw, meas:meas, w:cw+meas }; }
+function insWaitOverAsk_(ri){ var ty=insType; if(ty!=="shipping") return;   // [수정] 수입·측정 대기 초과 알림은 사용 안 함(요청) — 출하검사만
+  if(ty==="shipping"){ var rows0=insState.shipping&&insState.shipping.rows, r0=rows0&&rows0[ri]; if(!r0 || insIsReinsp_(r0)) return; var dt0=String(r0.insDate||"").slice(0,10); if(!dt0 || dt0<INS_NOSN_FROM || !(Number(r0.insCnt)>0)) return;
+    var skip=/재고\s*사용|발주\s*취소/; if(skip.test(String(r0.note||""))) return; var A=insShipAvail_(r0.draw, dt0); if(!A) return; var nd0=insNormDraw_(r0.draw), sum0=0, n0=0, ids0={};
+    var addS=function(r){ if(!r || insIsReinsp_(r) || skip.test(String(r.note||"")) || insNormDraw_(r.draw)!==nd0 || String(r.insDate||"").slice(0,10)!==dt0) return; sum0+=Number(r.insCnt)||0; n0++; };
+    rows0.forEach(function(r){ if(r&&r._id) ids0[r._id]=1; addS(r); }); ((window.__insDupCache&&window.__insDupCache.shipping)||[]).forEach(function(r){ if(r && !r.__genId && !(r._id && ids0[r._id])) addS(r); });
+    if(sum0<=A.w) return; window.__insWoAsked=window.__insWoAsked||{}; var k0="S|"+nd0+"|"+dt0+"|"+sum0; if(window.__insWoAsked[k0]) return; window.__insWoAsked[k0]=1;
+    return insWaitOverPop_(r0.draw, dt0, '크린룸 검사대기 <b>'+A.cw+'개</b> + 오늘 측정검사 양품 <b>'+A.meas+'개</b> = 출하검사 가능 <b>'+A.w+'개</b>', sum0, n0); }
+}
+function insWaitOverPop_(draw, dt, availHtml, sum, n){
+  var E=function(v){ return String(v==null?"":v).replace(/&/g,"&amp;").replace(/</g,"&lt;"); }; var old=document.getElementById("ins-wo-ov"); if(old) old.remove();
+  var ov=document.createElement("div"); ov.id="ins-wo-ov"; ov.style.cssText="position:fixed;inset:0;z-index:100080;background:rgba(16,24,40,.45);display:flex;align-items:center;justify-content:center;";
+  ov.innerHTML='<div style="background:#fff;border-radius:14px;width:min(480px,94vw);box-shadow:0 12px 40px rgba(0,0,0,.3);overflow:hidden;font-size:14px;color:#101828;"><div style="padding:14px 18px;background:#B54708;color:#fff;font-weight:800;">⚠ 검사 대기보다 많이 입력했습니다</div>'
+    +'<div style="padding:16px 18px;line-height:1.7;"><b>'+E(draw)+'</b> · '+availHtml+'<br>오늘('+E(dt)+') 입력 검사수 합계 <b style="color:#B42318;">'+sum+'개</b>'+(n>1?' ('+n+'줄)':'')
+    +'<div style="margin-top:8px;padding:8px 12px;background:#F9FAFB;border-radius:8px;font-size:13px;">검사수 오기입·같은 제품 중복 입력인지 확인해 주세요.<br><span style="color:#667085;">대기 수량은 아침 업로드 기준이라 MES·엑셀이 늦게 올라간 경우엔 실제보다 적을 수 있습니다 — 맞게 입력한 것이면 그대로 두셔도 됩니다.</span></div></div>'
+    +'<div style="display:flex;justify-content:flex-end;padding:0 18px 16px;"><button type="button" data-x="ok" style="padding:9px 18px;border:0;border-radius:9px;background:#B54708;color:#fff;font-weight:700;cursor:pointer;">확인</button></div></div>';
+  ov.addEventListener("click", function(e){ if(e.target===ov || (e.target.getAttribute && e.target.getAttribute("data-x")==="ok")) ov.remove(); });
+  document.body.appendChild(ov); }
 // [추가] S/N 개수와 검사수가 다르면 바로 알림 (같은 줄·같은 값으로는 한 번만)
 function insSnQtyAsk_(ri){ var rows=insState[insType]&&insState[insType].rows, row=rows&&rows[ri]; var m=insSnQtyMis_(row); if(!m) return;
   window.__insSnqAsked=window.__insSnqAsked||{}; var k=(row._id||ri)+"|"+row.sn+"|"+row.insCnt; if(window.__insSnqAsked[k]) return; window.__insSnqAsked[k]=1;
