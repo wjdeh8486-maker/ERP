@@ -19733,16 +19733,48 @@ function cfdLs_(k, v){ try{ if(arguments.length>1){ localStorage.setItem(k, v); 
 function cfdPerm_(h, mode){ if(!h) return Promise.resolve(false);
   var o={ mode:mode||"read" }, q=h.queryPermission?h.queryPermission(o):Promise.resolve("granted");
   return Promise.resolve(q).then(function(p){ if(p==="granted") return true; return h.requestPermission?Promise.resolve(h.requestPermission(o)).then(function(p2){ return p2==="granted"; }):false; }).catch(function(){ return false; }); }
+// [수정] 작업 묶음: 묶음마다 검색 폴더 · 붙여넣기 폴더 · 각 실제 경로 · 파일 종류를 함께 기억
+//   예) 📗 엑셀 성적서 / 📐 CAD 도면 — 묶음만 누르면 폴더와 실제 경로가 한 번에 바뀜 (매번 다시 고르지 않게)
+__cfd.sets=__cfd.sets||[];
+function cfdSetCur_(){ var id=__cfd.setId; return __cfd.sets.filter(function(x){ return x.id===id; })[0]||__cfd.sets[0]||null; }
+function cfdSrcPath_(){ var x=cfdSetCur_(); return x?String(x.srcPath||"").trim():""; }
+function cfdDstPath_(){ var x=cfdSetCur_(); return x?String(x.dstPath||"").trim():""; }
+function cfdSetNew_(name, cad){ var x={ id:"set"+Date.now().toString(36)+Math.random().toString(36).slice(2,5), name:name, src:null, srcPath:"", dst:null, dstPath:"", types:{ x:!cad, c:!!cad, p:false, d:false } }; __cfd.sets.push(x); return x; }
+function cfdSetsSave_(){ try{ cfdLs_("cfdSetSel", __cfd.setId||""); if(typeof idbSet!=="function") return;
+  idbSet("coaFindSets", __cfd.sets.map(function(x){ return { id:x.id, name:x.name, src:x.src||null, srcPath:x.srcPath||"", dst:x.dst||null, dstPath:x.dstPath||"", types:x.types||{ x:true } }; })); }catch(_){} }
+// 묶음 바꾸기 — 읽어 둔 파일 목록은 묶음별로 들고 있다가 돌아오면 다시 씀
+function cfdSetUse_(id){ var cur=__cfd.sets.filter(function(x){ return x.id===__cfd.setId; })[0];
+  if(cur){ cur._idx=__cfd.idx; cur._root=__cfd.idxRoot; }
+  __cfd.setId=id; var x=cfdSetCur_(); if(!x) x=cfdSetNew_("엑셀 성적서", false);
+  __cfd.setId=x.id; __cfd.src=x.src||null; __cfd.dst=x.dst||null; __cfd.idx=x._idx||null; __cfd.idxRoot=x._root||null; __cfd.res=[]; __cfd.sel={};
+  return x; }
+// 이미 경로를 아는 폴더 안쪽(또는 같은) 폴더면 실제 경로를 자동으로 채움
+async function cfdGuessPath_(h){
+  for(const x of __cfd.sets){ for(const k of ["src","dst"]){ var b=x[k], p=x[k+"Path"]; if(!b || !p || !b.resolve) continue;
+    try{ var parts=await b.resolve(h); if(parts) return parts.length?cfdJoin_(p, parts.join("\\")):String(p).trim(); }catch(_){} } }
+  return ""; }
 function cfdPick_(which){
   if(!window.showDirectoryPicker){ alert("이 브라우저는 폴더 연결을 지원하지 않습니다. PC의 Chrome 또는 Edge를 사용하세요."); return Promise.resolve(null); }
   var mode=which==="dst"?"readwrite":"read";
   var pk=window.showDirectoryPicker({ id:which==="dst"?"qmscfddst":"qmscfdsrc", mode:mode });   // 클릭 직후 바로 호출
-  return pk.then(function(h){ __cfd[which]=h; if(which==="src"){ __cfd.idx=null; __cfd.idxRoot=null; }
-    try{ if(typeof idbSet==="function") idbSet(which==="dst"?"coaFindDst":"coaFindSrc", h); }catch(_){} return h; }).catch(function(){ return null; });
+  return pk.then(async function(h){
+    var x=cfdSetCur_()||cfdSetUse_(""), same=false;
+    try{ same=!!(x[which] && await x[which].isSameEntry(h)); }catch(_){}
+    x[which]=h; __cfd[which]=h;
+    if(!same) x[which+"Path"]=await cfdGuessPath_(h);   // 다른 폴더로 바꾸면 예전 실제 경로는 지움 (틀린 곳에 PDF 저장 방지)
+    if(which==="src"){ __cfd.idx=null; __cfd.idxRoot=null; x._idx=null; }
+    cfdSetsSave_(); return h; }).catch(function(){ return null; });
 }
-function cfdLoadDirs_(){ if(typeof idbGet!=="function") return Promise.resolve();
-  return Promise.all([idbGet("coaFindSrc").catch(function(){ return null; }), idbGet("coaFindDst").catch(function(){ return null; })])
-    .then(function(r){ if(r[0] && !__cfd.src) __cfd.src=r[0]; if(r[1] && !__cfd.dst) __cfd.dst=r[1]; }).catch(function(){}); }
+function cfdLoadDirs_(){
+  if(__cfd.loaded) return Promise.resolve();
+  var g=function(k){ try{ return Promise.resolve(typeof idbGet==="function"?idbGet(k):null).catch(function(){ return null; }); }catch(_){ return Promise.resolve(null); } };
+  return Promise.all([g("coaFindSets"), g("coaFindSrc"), g("coaFindDst")]).then(function(r){
+    if(Array.isArray(r[0]) && r[0].length) __cfd.sets=r[0].filter(function(x){ return x && x.id; });
+    if(!__cfd.sets.length){   // 예전(한 폴더씩) 설정 → '엑셀 성적서' 묶음으로 옮김
+      var x=cfdSetNew_("엑셀 성적서", false); x.src=r[1]||__cfd.src||null; x.srcPath=cfdLs_("cfdSrcPath"); x.dst=r[2]||__cfd.dst||null; x.dstPath=cfdLs_("cfdDstPath");
+      __cfd.setId=x.id; __cfd.loaded=true; cfdSetUse_(x.id); cfdSetsSave_(); return; }
+    __cfd.loaded=true; __cfd.setId=null; cfdSetUse_(cfdLs_("cfdSetSel"));
+  }).catch(function(){ __cfd.loaded=true; if(!__cfd.sets.length) cfdSetUse_(""); }); }
 // 실제 경로 끝 폴더 이름이 연결한 폴더 이름과 같은지 (틀린 경로로 PDF 변환하는 실수 방지)
 function cfdPathOk_(path, h){ var p=String(path||"").trim().replace(/[\\\/]+$/,""); if(!p || !h) return null; var last=p.split(/[\\\/]/).pop(); return last.toLowerCase()===String(h.name||"").toLowerCase(); }
 function cfdJoin_(base, rel){ return String(base||"").trim().replace(/[\\\/]+$/,"")+"\\"+String(rel||"").replace(/\//g,"\\"); }
@@ -19794,10 +19826,15 @@ function coaFindOpen_(){
   var card="background:#F7FAFF;border:1px solid #E1E8F0;border-radius:12px;padding:14px 16px;margin-bottom:12px;";
   ov.innerHTML='<div style="background:#fff;border-radius:14px;width:min(980px,100%);box-shadow:0 12px 40px rgba(0,0,0,.25);padding:20px 22px;font-size:13.5px;color:#1F2A44;box-sizing:border-box;">'
     +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><b style="font-size:17px;">📂 성적서 찾기 · 복사 · PDF</b><span style="display:flex;gap:6px;"><button type="button" data-x="help" style="border:1px solid #C7D7FE;background:#EEF4FF;color:#1D4ED8;border-radius:8px;padding:6px 12px;cursor:pointer;font-weight:700;">❓ 사용방법</button><button type="button" data-x="close" style="border:0;background:#F2F4F7;border-radius:8px;padding:6px 12px;cursor:pointer;">닫기 ✕</button></span></div>'
+    +'<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px;"><b style="margin-right:4px;">작업 묶음</b><span id="cfd-sets" style="display:flex;gap:6px;flex-wrap:wrap;"></span>'
+    +  '<button type="button" data-x="setadd" style="'+lite+'" title="새 묶음 — 예: CAD 도면 (검색 폴더·붙여넣기 폴더·실제 경로를 따로 기억)">＋ 묶음 추가</button>'
+    +  '<button type="button" data-x="setren" style="'+lite+'">✏ 이름</button><button type="button" data-x="setdel" style="'+lite+'color:#B42318;">🗑 빼기</button>'
+    +  '<span style="flex-basis:100%;font-size:12px;color:#667085;">묶음만 누르면 검색 폴더 · 붙여넣기 폴더 · 실제 경로 · 파일 종류가 한 번에 바뀝니다 (이 PC에 기억)</span></div>'
     +'<div style="'+card+'">'
     +  '<div style="font-weight:800;margin-bottom:8px;">① 검색 — 폴더(하위 폴더까지)에서 파일 이름으로 찾기</div>'
     +  '<div style="display:grid;grid-template-columns:96px 1fr;gap:8px 10px;align-items:center;">'
     +    '<b>검색 폴더</b><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><span id="cfd-src" style="font-weight:700;">연결 안 됨</span><button type="button" data-x="src" style="'+btn("#0B5CAB")+'">📁 검색 폴더 연결</button><span id="cfd-idx" style="font-size:12px;color:#667085;"></span></div>'
+    +    '<span style="color:#667085;font-size:12.5px;">└ 실제 경로</span><div><input id="cfd-srcpath" placeholder="PDF 변환용 — 탐색기 주소창 복사해 붙여넣기 (예: Z:\\3. 업체별성적서)" style="'+inp+'width:100%;"><div id="cfd-srcchk" style="font-size:12px;margin-top:2px;"></div></div>'
     +    '<b>키워드</b><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><input id="cfd-q" placeholder="예: M200-005-050  /  10768 366  (띄어쓰기=모두 포함, 쉼표=하나라도)" style="'+inp+'flex:1;min-width:260px;"><button type="button" data-x="find" style="'+btn("#C0392B")+'">🔎 검색</button><button type="button" data-x="reidx" style="'+lite+'" title="폴더에 새로 생긴 파일까지 다시 읽기">🔄 다시 읽기</button></div>'
     +    '<b>파일 종류</b><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;"><label><input type="checkbox" id="cfd-tx" checked> 엑셀</label><label title="DWG·DXF 도면"><input type="checkbox" id="cfd-tc"> CAD</label><label><input type="checkbox" id="cfd-tp"> PDF</label><label title="폴더 이름(도번 폴더 등)에 키워드가 있어도 찾기"><input type="checkbox" id="cfd-td"> 폴더 이름도 검색</label></div>'
     +  '</div>'
@@ -19807,6 +19844,7 @@ function coaFindOpen_(){
     +  '<div style="font-weight:800;margin-bottom:8px;">② 붙여넣기 · PDF</div>'
     +  '<div style="display:grid;grid-template-columns:96px 1fr;gap:8px 10px;align-items:center;">'
     +    '<b>붙여넣기 폴더</b><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><span id="cfd-dst" style="font-weight:700;">연결 안 됨</span><button type="button" data-x="dst" style="'+btn("#0B5CAB")+'">📁 붙여넣기 폴더 선택</button></div>'
+    +    '<span style="color:#667085;font-size:12.5px;">└ 실제 경로</span><div><input id="cfd-dstpath" placeholder="PDF 변환용 — 탐색기 주소창 복사해 붙여넣기 (예: Z:\\6. 고객송부자료\\2026-12)" style="'+inp+'width:100%;"><div id="cfd-dstchk" style="font-size:12px;margin-top:2px;"></div></div>'
     +    '<b>PDF 옵션</b><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;"><label><input type="checkbox" id="cfd-open" checked> 변환 후 PDF 열기</label><span style="font-size:12px;color:#667085;">PDF는 원본(엑셀·CAD)과 같은 폴더에 저장 · 같은 이름이 있으면 (1)(2)… 붙임 · CAD는 알씨 캐드뷰어로 변환</span></div>'
     +  '</div>'
     +  '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">'
@@ -19818,39 +19856,52 @@ function coaFindOpen_(){
     +  '</div>'
     +  '<div id="cfd-out" style="margin-top:12px;"></div>'
     +'</div>'
-    +'<details id="cfd-set" style="border-top:1px solid #EAECF0;padding-top:10px;"><summary style="cursor:pointer;font-weight:700;color:#475467;">⚙ PDF 도우미 설치 · 폴더 실제 경로 (PDF 변환에 필요 — 처음 한 번)</summary>'
+    +'<details id="cfd-set" style="border-top:1px solid #EAECF0;padding-top:10px;"><summary style="cursor:pointer;font-weight:700;color:#475467;">⚙ PDF 도우미 설치 (PDF 변환에 필요 — PC마다 처음 한 번)</summary>'
     +  '<div style="color:#475467;line-height:1.7;margin:8px 0 10px;font-size:12.5px;">'
     +    '· 브라우저는 엑셀·CAD를 원본 모양 그대로 PDF로 못 만들어, <b>이 PC의 엑셀</b>과 <b>알씨 캐드뷰어</b>로 변환하는 작은 도우미를 씁니다 (엑셀은 종합제품관리 매크로와 같은 결과).<br>· CAD(DWG·DXF) PDF가 안 되면: 도우미를 <b>다시 설치</b>(예전 도우미는 엑셀만 됨) · 알씨 설치 확인.<br>'
     +    '· <b>PC마다 한 번</b>: 아래 설치 파일을 받아 실행 → 처음 PDF 버튼을 누르면 브라우저가 "QMS PDF 도우미 열기?"를 물음 → <b>항상 허용</b> 체크 후 열기.<br>'
-    +    '· 브라우저는 연결한 폴더의 실제 위치를 모르므로, 아래에 <b>실제 경로</b>를 한 번 적어 두세요 (탐색기 주소창 복사 → 붙여넣기). 이 PC에 기억됩니다.'
-    +  '</div>'
-    +  '<div style="display:grid;grid-template-columns:150px 1fr;gap:8px 10px;align-items:center;">'
-    +    '<b>검색 폴더 실제 경로</b><div><input id="cfd-srcpath" placeholder="예: Z:\\3. 업체별성적서" style="'+inp+'width:100%;"><div id="cfd-srcchk" style="font-size:12px;margin-top:2px;"></div></div>'
-    +    '<b>붙여넣기 폴더 실제 경로</b><div><input id="cfd-dstpath" placeholder="예: Z:\\6. 고객송부자료\\2026-12" style="'+inp+'width:100%;"><div id="cfd-dstchk" style="font-size:12px;margin-top:2px;"></div></div>'
+    +    '· 브라우저는 연결한 폴더의 실제 위치를 모르므로, 폴더 옆 <b>└ 실제 경로</b> 칸에 묶음마다 한 번 적어 두세요 (탐색기 주소창 복사 → 붙여넣기). 이 PC에 기억됩니다.'
     +  '</div>'
     +  '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;"><button type="button" data-x="helper" style="'+btn("#1F2A44")+'">⬇ PDF 도우미 설치 파일 받기</button><span style="font-size:12px;color:#667085;align-self:center;">받은 QMS_PDF도우미_설치.bat 실행 (관리자 권한 필요 없음 · 이 사용자에게만 설치)</span></div>'
     +'</details></div>';
   document.body.appendChild(ov);
   var $=function(s){ return ov.querySelector(s); };
-  $("#cfd-srcpath").value=cfdLs_("cfdSrcPath"); $("#cfd-dstpath").value=cfdLs_("cfdDstPath");
   if(cfdLs_("cfdHelperSeen")!=="1") $("#cfd-set").open=true;
+  var fill=function(){   // 묶음 바뀔 때: 실제 경로 칸 · 파일 종류 · 결과 비우기
+    var x=cfdSetCur_(); if(!x) return; var t=x.types||{ x:true };
+    $("#cfd-srcpath").value=x.srcPath||""; $("#cfd-dstpath").value=x.dstPath||"";
+    $("#cfd-tx").checked=!!t.x; $("#cfd-tc").checked=!!t.c; $("#cfd-tp").checked=!!t.p; $("#cfd-td").checked=!!t.d;
+    $("#cfd-res").innerHTML=""; $("#cfd-out").innerHTML="";
+  };
   var labels=function(){
+    var cur=cfdSetCur_();
+    $("#cfd-sets").innerHTML=__cfd.sets.map(function(x){ var on=cur && x.id===cur.id, t=x.types||{};
+      return '<button type="button" data-set="'+cfdE_(x.id)+'" style="border:1px solid '+(on?'#1F2A44':'#D0D5DD')+';background:'+(on?'#1F2A44':'#fff')+';color:'+(on?'#fff':'#344054')+';border-radius:999px;padding:6px 14px;font-weight:700;cursor:pointer;">'+(t.c && !t.x?'📐 ':'📗 ')+cfdE_(x.name)+'</button>'; }).join("");
     $("#cfd-src").textContent=__cfd.src?("📁 "+__cfd.src.name):"연결 안 됨";
     $("#cfd-dst").textContent=__cfd.dst?("📁 "+__cfd.dst.name):"연결 안 됨";
     $("#cfd-idx").textContent=__cfd.idx?("파일 "+__cfd.idx.length.toLocaleString()+"개 읽어 둠"):"";
     [["src","#cfd-srcpath","#cfd-srcchk"],["dst","#cfd-dstpath","#cfd-dstchk"]].forEach(function(x){
       var ok=cfdPathOk_($(x[1]).value, __cfd[x[0]]), el=$(x[2]);
-      el.innerHTML=ok===null?"":(ok?'<span style="color:#027A48;">✔ 연결한 폴더('+cfdE_(__cfd[x[0]].name)+')와 이름이 맞습니다</span>':'<span style="color:#B42318;">⚠ 경로 끝 폴더 이름이 연결한 폴더('+cfdE_(__cfd[x[0]].name)+')와 다릅니다 — 확인하세요</span>'); });
+      el.innerHTML=ok===null?(__cfd[x[0]] && !$(x[1]).value.trim()?'<span style="color:#B54708;">PDF 변환하려면 실제 경로를 한 번 적어 두세요 (이 묶음에 기억)</span>':""):(ok?'<span style="color:#027A48;">✔ 연결한 폴더('+cfdE_(__cfd[x[0]].name)+')와 이름이 맞습니다</span>':'<span style="color:#B42318;">⚠ 경로 끝 폴더 이름이 연결한 폴더('+cfdE_(__cfd[x[0]].name)+')와 다릅니다 — 확인하세요</span>'); });
   };
-  cfdLoadDirs_().then(labels);
-  ["#cfd-srcpath","#cfd-dstpath"].forEach(function(s){ $(s).addEventListener("input", function(){ cfdLs_(s==="#cfd-srcpath"?"cfdSrcPath":"cfdDstPath", $(s).value.trim()); labels(); }); });
+  cfdLoadDirs_().then(function(){ fill(); labels(); });
+  ["#cfd-srcpath","#cfd-dstpath"].forEach(function(s){ $(s).addEventListener("input", function(){ var x=cfdSetCur_(); if(!x) return; x[s==="#cfd-srcpath"?"srcPath":"dstPath"]=$(s).value.trim(); cfdSetsSave_(); labels(); }); });
   $("#cfd-q").addEventListener("keydown", function(e){ if(e.key==="Enter"){ e.preventDefault(); cfdFind_(ov, false); } });
   ov.addEventListener("click", function(e){
     if(e.target===ov){ if(!__cfd.busy) ov.remove(); return; }
+    var sb=e.target.closest("[data-set]");
+    if(sb){ if(__cfd.busy) return; cfdSetUse_(sb.getAttribute("data-set")); cfdSetsSave_(); fill(); labels(); if(__cfd.idx && $("#cfd-q").value.trim()) cfdFind_(ov, false); return; }
     var b=e.target.closest("[data-x]"); if(!b) return; var x=b.getAttribute("data-x");
     if(x==="close"){ __cfd.abort=true; ov.remove(); }
-    else if(x==="src") cfdPick_("src").then(labels);
-    else if(x==="dst") cfdPick_("dst").then(labels);
+    else if(x==="src") cfdPick_("src").then(function(){ fill(); labels(); });
+    else if(x==="dst") cfdPick_("dst").then(function(){ var x0=cfdSetCur_(); if(x0) $("#cfd-dstpath").value=x0.dstPath||""; labels(); });
+    else if(x==="setadd"){ if(__cfd.busy) return; var nm=prompt("새 작업 묶음 이름 (예: CAD 도면)", "CAD 도면"); if(!nm || !nm.trim()) return;
+      var nx=cfdSetNew_(nm.trim(), /cad|도면|dwg/i.test(nm)); cfdSetUse_(nx.id); cfdSetsSave_(); fill(); labels();
+      $("#cfd-res").innerHTML='<div style="color:#0B5CAB;font-weight:600;">새 묶음 「'+cfdE_(nx.name)+'」 — 📁 검색 폴더 연결 · 📁 붙여넣기 폴더 선택을 누르고, 옆 └ 실제 경로 칸을 적어 주세요. 다음부터는 묶음만 누르면 됩니다.</div>'; }
+    else if(x==="setren"){ var cx=cfdSetCur_(); if(!cx) return; var nn=prompt("묶음 이름", cx.name); if(nn && nn.trim()){ cx.name=nn.trim(); cfdSetsSave_(); labels(); } }
+    else if(x==="setdel"){ var dx=cfdSetCur_(); if(!dx || __cfd.busy) return; if(__cfd.sets.length<2){ alert("묶음이 하나뿐이라 뺄 수 없습니다."); return; }
+      if(!confirm("「"+dx.name+"」 묶음을 목록에서 뺄까요?\n(폴더·파일은 지워지지 않습니다 — 이 화면의 기억만 지움)")) return;
+      __cfd.setId=null; __cfd.sets=__cfd.sets.filter(function(y){ return y!==dx; }); cfdSetUse_(__cfd.sets[0].id); cfdSetsSave_(); fill(); labels(); }
     else if(x==="find") cfdFind_(ov, false);
     else if(x==="reidx") cfdFind_(ov, true);
     else if(x==="abort") __cfd.abort=true;
@@ -19864,7 +19915,9 @@ function coaFindOpen_(){
     else if(x==="all"||x==="none"){ __cfd.res.forEach(function(r, i){ if(i<500) __cfd.sel[r.rel]=(x==="all"); }); ov.querySelectorAll("[data-ck]").forEach(function(c){ c.checked=(x==="all"); }); cfdSelCnt_(ov); }
   });
   ov.addEventListener("change", function(e){ var c=e.target.closest("[data-ck]"); if(c){ var r=__cfd.res[+c.getAttribute("data-ck")]; if(r) __cfd.sel[r.rel]=c.checked; cfdSelCnt_(ov); }
-    else if(e.target.id==="cfd-tx"||e.target.id==="cfd-tc"||e.target.id==="cfd-tp"||e.target.id==="cfd-td"){ if(__cfd.idx && $("#cfd-q").value.trim()) cfdFind_(ov, false); } });
+    else if(e.target.id==="cfd-tx"||e.target.id==="cfd-tc"||e.target.id==="cfd-tp"||e.target.id==="cfd-td"){
+      var tx=cfdSetCur_(); if(tx){ tx.types={ x:$("#cfd-tx").checked, c:$("#cfd-tc").checked, p:$("#cfd-tp").checked, d:$("#cfd-td").checked }; cfdSetsSave_(); labels(); }   // 파일 종류도 묶음마다 기억
+      if(__cfd.idx && $("#cfd-q").value.trim()) cfdFind_(ov, false); } });
   setTimeout(function(){ $("#cfd-q").focus(); }, 50);
   if(cfdLs_("cfdHelpSeen")!=="1") setTimeout(cfdHelpOpen_, 150);
 }
@@ -19876,11 +19929,11 @@ function cfdHelpOpen_(){
   ov.innerHTML='<div style="background:#fff;border-radius:16px;width:min(640px,100%);box-shadow:0 20px 50px rgba(0,0,0,.35);overflow:hidden;box-sizing:border-box;">'
     +'<div style="background:linear-gradient(135deg,#1F2A44,#2B5BB5);color:#fff;padding:16px 20px;"><div style="font-size:12px;opacity:.85;letter-spacing:1px;">❓ 사용방법</div><div style="font-size:19px;font-weight:800;margin-top:4px;">📂 성적서 찾기 · 복사 · PDF</div><div style="font-size:12.5px;margin-top:4px;color:#CFE0FF;">종합제품관리 엑셀의 "키워드 검색·다중 복사"와 "엑셀→PDF" 매크로를 QMS에서 · CAD 도면 PDF도</div></div>'
     +'<div style="padding:18px 20px 4px;font-size:13.5px;color:#1F2A44;">'
-    +step(1, "검색 폴더 연결 (처음 한 번)", '<b>📁 검색 폴더 연결</b> → 성적서가 모여 있는 폴더 선택 (예: Z:\\3. 업체별성적서). 다음부터는 기억합니다.<br>처음 검색할 때 하위 폴더까지 한 번 읽어 둡니다 (NAS는 조금 걸림 · <b>중지</b> 가능). 새로 생긴 파일은 <b>🔄 다시 읽기</b>.')
+    +step(1, "작업 묶음 · 폴더 연결 (묶음마다 처음 한 번)", '맨 위 <b>작업 묶음</b>(예: 📗 엑셀 성적서 / 📐 CAD 도면)마다 <b>📁 검색 폴더 연결</b> · <b>📁 붙여넣기 폴더 선택</b>을 하고, 옆 <b>└ 실제 경로</b> 칸에 탐색기 주소창을 복사해 붙여넣습니다.<br>다음부터는 <b>묶음만 누르면</b> 검색 폴더 · 붙여넣기 폴더 · 실제 경로 · 파일 종류가 한 번에 바뀝니다. 새 묶음은 <b>＋ 묶음 추가</b>.<br>처음 검색할 때 하위 폴더까지 한 번 읽어 둡니다 (NAS는 조금 걸림 · <b>중지</b> 가능). 새로 생긴 파일은 <b>🔄 다시 읽기</b>.')
     +step(2, "키워드로 검색", '파일 이름에 들어간 도번·S/N·고객명을 입력 → <b>🔎 검색</b> (Enter).<br>· 띄어쓰기 = 모두 포함: <code>M200-005-050 366</code><br>· 쉼표 = 하나라도 포함: <code>10768-366, 10768-367</code><br>· S/N은 파일 이름에 묶여 있어도 찾음: <code>10768-549</code> → "10768-548,549", "10768-545~552" 파일도 나옴<br>· 기본은 엑셀만 · 필요하면 <b>CAD</b>(DWG·DXF), <b>PDF</b>, <b>폴더 이름도 검색</b> 체크.')
     +step(3, "파일 체크 → 붙여넣기 폴더로 복사", '결과에서 체크 (<b>모두 선택</b> 가능) → <b>📁 붙여넣기 폴더 선택</b> → <b>📋 선택 파일 복사</b>.<br>같은 이름이 이미 있으면 물어봅니다: [확인] 덮어쓰기 / [취소] 이름 뒤에 (1)(2) 붙여 따로 저장.')
-    +step(4, "PDF로 변환", '<b>📋 복사 + 📄 PDF 변환</b>: 복사한 엑셀·CAD를 PDF로 (같은 폴더에 저장).<br><b>📄 PDF만 → 붙여넣기 폴더</b>: 원본은 복사하지 않고 PDF만 붙여넣기 폴더에 (CAD 도면을 PDF로 보낼 때).<br><b>📄 선택 파일 그대로 PDF</b>: 복사 없이 원본 옆에 PDF.<br><b>📄 엑셀·CAD 파일 골라 PDF</b>: 매크로처럼 파일 선택 창 → 저장 폴더 선택 창.<br>엑셀은 이 PC 엑셀이, CAD(DWG·DXF)는 <b>알씨 캐드뷰어</b>가 원본 모양 그대로 변환합니다 (CAD는 알씨 창이 잠깐 열렸다 닫힘 · 한 장에 몇 초). 끝나면 결과 창이 뜨고, 끝나면 결과 창이 뜹니다. <b>변환 후 PDF 열기</b> 체크 시 자동으로 엽니다.')
-    +step(5, "PDF 처음 쓰는 PC는 준비 두 가지", '① 아래 <b>⚙</b> → <b>⬇ PDF 도우미 설치 파일 받기</b> → 받은 <b>QMS_PDF도우미_설치.bat</b> 실행 (관리자 권한 불필요).<br>② 첫 PDF 버튼에서 브라우저가 "열기?"를 물으면 <b>항상 허용</b> 체크 후 열기.<br>③ ⚙에 <b>폴더 실제 경로</b>를 적기 — 탐색기 주소창 복사 → 붙여넣기 (✔ 표시되면 OK).')
+    +step(4, "PDF로 변환", '<b>📋 복사 + 📄 PDF 변환</b>: 복사한 엑셀·CAD를 PDF로 (같은 폴더에 저장).<br><b>📄 PDF만 → 붙여넣기 폴더</b>: 원본은 복사하지 않고 PDF만 붙여넣기 폴더에 (CAD 도면을 PDF로 보낼 때).<br><b>📄 선택 파일 그대로 PDF</b>: 복사 없이 원본 옆에 PDF.<br><b>📄 엑셀·CAD 파일 골라 PDF</b>: 매크로처럼 파일 선택 창 → 저장 폴더 선택 창.<br>엑셀은 이 PC 엑셀이, CAD(DWG·DXF)는 <b>알씨 캐드뷰어</b>가 원본 모양 그대로 변환합니다 (CAD는 알씨 창이 잠깐 열렸다 닫힘 · 한 장에 몇 초). 끝나면 결과 창이 뜹니다. <b>변환 후 PDF 열기</b> 체크 시 자동으로 엽니다.')
+    +step(5, "PDF 처음 쓰는 PC는 준비 두 가지", '① 아래 <b>⚙</b> → <b>⬇ PDF 도우미 설치 파일 받기</b> → 받은 <b>QMS_PDF도우미_설치.bat</b> 실행 (관리자 권한 불필요).<br>② 첫 PDF 버튼에서 브라우저가 "열기?"를 물으면 <b>항상 허용</b> 체크 후 열기.<br>③ 폴더 옆 <b>└ 실제 경로</b> 칸 적기 — 탐색기 주소창 복사 → 붙여넣기 (✔ 표시되면 OK · 묶음마다 한 번).')
     +'<div style="background:#FFFAEB;border:1px solid #FEDF89;border-radius:10px;padding:10px 12px;margin:2px 0 14px;font-size:12.5px;color:#93370D;line-height:1.6;">⚠ PC의 <b>Chrome·Edge</b>에서만 됩니다 (폴더 연결 기능). PDF 버튼을 눌러도 반응이 없으면 도우미가 설치되지 않은 PC입니다 → ⑤-①. 엑셀은 되는데 CAD만 안 되면 도우미를 <b>다시 설치</b>하세요 (CAD는 새 도우미부터).</div>'
     +'</div>'
     +'<div style="display:flex;justify-content:flex-end;padding:0 20px 18px;"><button type="button" data-x="ok" style="background:#1F2A44;color:#fff;border:0;border-radius:9px;padding:10px 22px;font-weight:700;cursor:pointer;">확인</button></div></div>';
@@ -19929,10 +19982,10 @@ async function cfdCopy_(ov, thenPdf){
   var out=ov.querySelector("#cfd-out"), sel=cfdSelected_();
   if(__cfd.busy) return;
   if(!sel.length){ out.innerHTML='<div style="color:#B54708;">① 검색 결과에서 복사할 파일을 체크하세요.</div>'; return; }
-  if(thenPdf){ var dp=cfdLs_("cfdDstPath"); if(!dp){ out.innerHTML='<div style="color:#B54708;">PDF 변환하려면 아래 ⚙에 <b>붙여넣기 폴더 실제 경로</b>를 먼저 적어 주세요.</div>'; ov.querySelector("#cfd-set").open=true; ov.querySelector("#cfd-dstpath").focus(); return; } }
+  if(thenPdf){ var dp=cfdDstPath_(); if(!dp){ out.innerHTML='<div style="color:#B54708;">PDF 변환하려면 붙여넣기 폴더 옆 <b>└ 실제 경로</b>를 먼저 적어 주세요.</div>'; ov.querySelector("#cfd-dstpath").focus(); return; } }
   if(!__cfd.dst){ var h=await cfdPick_("dst"); if(!h) return; }
   if(!(await cfdPerm_(__cfd.dst, "readwrite"))){ out.innerHTML='<div style="color:#B42318;">붙여넣기 폴더 쓰기 권한이 없습니다 — 📁 붙여넣기 폴더 선택을 다시 눌러 주세요.</div>'; return; }
-  if(thenPdf && cfdPathOk_(cfdLs_("cfdDstPath"), __cfd.dst)===false && !confirm("붙여넣기 폴더 실제 경로의 끝 폴더 이름이 연결한 폴더("+__cfd.dst.name+")와 다릅니다.\n그래도 계속할까요?")) return;
+  if(thenPdf && cfdPathOk_(cfdDstPath_(), __cfd.dst)===false && !confirm("붙여넣기 폴더 실제 경로의 끝 폴더 이름이 연결한 폴더("+__cfd.dst.name+")와 다릅니다.\n그래도 계속할까요?")) return;
   // 같은 이름 확인
   var exists=[]; for(const r of sel){ try{ await __cfd.dst.getFileHandle(r.name); exists.push(r.name); }catch(_){} }
   var overwrite=true;
@@ -19956,7 +20009,7 @@ async function cfdCopy_(ov, thenPdf){
   out.innerHTML='<div style="border:1px solid #ABEFC6;background:#ECFDF3;border-radius:10px;padding:10px 12px;"><b style="color:#027A48;">✔ '+done.length+'개 복사 → 📁 '+cfdE_(__cfd.dst.name)+'</b>'
     +'<div style="font-size:12.5px;color:#344054;margin-top:4px;">'+done.map(function(d){ return cfdE_(d.name)+(d.name!==d.src.name?' <span style="color:#B54708;">(이름 바꿈)</span>':''); }).join("<br>")+'</div>'
     +(fail.length?'<div style="color:#B42318;margin-top:6px;font-size:12.5px;">✖ 실패 '+fail.length+'개<br>'+fail.map(cfdE_).join("<br>")+'</div>':'')+'</div>';
-  if(thenPdf){ var xs=done.filter(function(d){ return CFD_EXT_X.test(d.name) || CFD_EXT_C.test(d.name); }).map(function(d){ return cfdJoin_(cfdLs_("cfdDstPath"), d.name); });
+  if(thenPdf){ var xs=done.filter(function(d){ return CFD_EXT_X.test(d.name) || CFD_EXT_C.test(d.name); }).map(function(d){ return cfdJoin_(cfdDstPath_(), d.name); });
     if(!xs.length){ out.insertAdjacentHTML("beforeend", '<div style="color:#B54708;margin-top:6px;">PDF로 바꿀 엑셀·CAD 파일이 없습니다.</div>'); return; }
     cfdPdfLaunch_({ files:xs, out:"", open:ov.querySelector("#cfd-open").checked });
     out.insertAdjacentHTML("beforeend", '<div style="color:#5B3EAE;margin-top:6px;font-weight:600;">📄 PDF 도우미에 '+xs.length+'개 변환 요청 — 이 PC 엑셀·알씨가 변환 후 결과 창을 띄웁니다. (아무 반응이 없으면 ⚙ PDF 도우미 설치 확인)</div>'); }
@@ -19965,8 +20018,8 @@ async function cfdExists_(dir, name){ try{ await dir.getFileHandle(name); return
 
 // 복사하지 않고 PDF만: toDst=false → 검색 폴더 원본 옆 · toDst=true → 붙여넣기 폴더 (원본 엑셀·CAD는 복사 안 함)
 function cfdPdfSel_(ov, toDst){
-  var out=ov.querySelector("#cfd-out"), sel=cfdSelected_().filter(function(r){ return CFD_EXT_X.test(r.name) || CFD_EXT_C.test(r.name); }), sp=cfdLs_("cfdSrcPath"), dp=cfdLs_("cfdDstPath");
-  var need=function(id, what){ out.innerHTML='<div style="color:#B54708;">아래 ⚙에 <b>'+what+' 실제 경로</b>를 먼저 적어 주세요.</div>'; ov.querySelector("#cfd-set").open=true; ov.querySelector(id).focus(); };
+  var out=ov.querySelector("#cfd-out"), sel=cfdSelected_().filter(function(r){ return CFD_EXT_X.test(r.name) || CFD_EXT_C.test(r.name); }), sp=cfdSrcPath_(), dp=cfdDstPath_();
+  var need=function(id, what){ out.innerHTML='<div style="color:#B54708;">'+what+' 옆 <b>└ 실제 경로</b>를 먼저 적어 주세요 (탐색기 주소창 복사 → 붙여넣기).</div>'; ov.querySelector(id).focus(); };
   if(!sel.length){ out.innerHTML='<div style="color:#B54708;">① 검색 결과에서 PDF로 바꿀 엑셀·CAD 파일을 체크하세요.</div>'; return; }
   if(!sp){ need("#cfd-srcpath", "검색 폴더"); return; }
   if(toDst && !dp){ need("#cfd-dstpath", "붙여넣기 폴더"); return; }
@@ -24256,7 +24309,8 @@ var QMS_RELEASE_NOTE = {
     "검색 폴더를 한 번 연결하면 하위 폴더까지 파일 이름으로 찾고(띄어쓰기=모두 포함, 쉼표=하나라도), 체크한 파일을 붙여넣기 폴더로 복사합니다.",
     "📋 복사 + 📄 PDF: 복사한 엑셀을 이 PC 엑셀로 PDF 변환 (매크로와 같은 결과). PC마다 처음 한 번 ⚙ PDF 도우미 설치가 필요합니다.",
     "📄 엑셀·CAD 파일 골라 PDF: 매크로처럼 파일 선택 창 → 저장 폴더 선택 창으로 변환합니다.",
-    "[추가] CAD 도면(DWG·DXF)도 PDF로: 파일 종류에서 CAD 체크 → 📄 PDF만 → 붙여넣기 폴더. 알씨 캐드뷰어로 변환합니다 (한글 그대로). 이미 도우미를 설치한 PC는 ⚙에서 다시 받아 한 번 더 실행하세요."
+    "[추가] CAD 도면(DWG·DXF)도 PDF로: 파일 종류에서 CAD 체크 → 📄 PDF만 → 붙여넣기 폴더. 알씨 캐드뷰어로 변환합니다 (한글 그대로). 이미 도우미를 설치한 PC는 ⚙에서 다시 받아 한 번 더 실행하세요.",
+    "[추가] 작업 묶음: 📗 엑셀 성적서 / 📐 CAD 도면처럼 묶음마다 검색 폴더 · 붙여넣기 폴더 · 실제 경로 · 파일 종류를 기억 — 묶음만 누르면 한 번에 바뀝니다. 기존에 지정한 폴더는 「엑셀 성적서」 묶음으로 옮겨집니다."
   ],
   action:{ label:"📂 엑셀+PDF 변환 열기", run:function(){ if(typeof coaFindOpen_==="function") coaFindOpen_(); } }
 };
