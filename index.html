@@ -6134,53 +6134,29 @@ function obsDetail_(g, today, fk){ var E=qmsEsc_, num=function(no){ var m=String
     +'<table style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:13.5px;background:#fff;border:1px solid #EAECF0;"><colgroup>'+[10,7,12,11,16,11,5,13,9,6].map(function(w){ return '<col style="width:'+w+'%;">'; }).join("")+'</colgroup>'
     +'<thead><tr>'+["ORDER NO.","상태","PROJECT","도번","품명","외주발주","수량","현재 공정","최종납기","지남"].map(function(t){ return '<th style="padding:6px 3px;font-size:12.5px;font-weight:800;background:#344054 !important;color:#fff !important;">'+t+'</th>'; }).join("")+'</tr></thead><tbody>'+rows+'</tbody></table></td></tr>'; }
 // [추가] 화면 형식 그대로(관리번호 요약 줄 + 그 아래 품목 표) 엑셀 시트 — 품목 줄은 엑셀 묶음(+/-)으로 접고 펼 수 있음
-
 function obsXlsxDetailSheet_(L){ var today=insplistYmd_(new Date()), num=function(no){ var m=String(no).match(/-(\d+)$/); return m?+m[1]:0; };
-
   var one=function(o){ var k=Object.keys(o); return k.length>1?k[0]+" 외 "+(k.length-1)+"건":(k[0]||""); };
-
   var AL={ none:"미할당", part:"일부 할당", full:"할당", use:"사용" };
-
   var A=[], S=[], R=[];   // A: 값, S: 줄 종류(h0 머리글 / g 요약 / h1 품목 머리글 / i 품목 / i2 끝난 품목 / b 빈 줄), R: 묶음 단계
-
   var push=function(row, kind, lvl){ A.push(row); S.push(kind); R.push(lvl||0); };
-
   push(["관리번호","고객","PROJECT","도번","품목","생산","품질검사대기","AL3003 할당","재고","출고","완료","진행(%)","검수일","최종납기","납기 지남(일)"], "h0");
-
   L.forEach(function(g){ var qc=g.st.QC+(Object.keys(g.qcd).filter(function(k){ return g.qcd[k]; }).length?" ("+Object.keys(g.qcd).filter(function(k){ return g.qcd[k]; }).map(function(k){ return k+" "+g.qcd[k]; }).join(", ")+")":"");
-
     var al=[]; if(g.al.none) al.push("미할당 "+g.al.none); if(g.al.part) al.push("일부 "+g.al.part); if(g.al.full) al.push("할당 "+g.al.full); if(g.al.use) al.push("사용 "+g.al.use);
-
     push([g.base, one(g.cust), one(g.pj), one(g.dw), g.n, g.st["생산"]||"", g.st.QC?qc:"", al.join(" / "), g.st["재고"]||"", g.st["출고"]||"", g.st["완료"]||"", g.n?Math.round((g.st["출고"]+g.st["완료"])/g.n*100):0, g.insp||"", g.dmin||"", g.late?"+"+obsDays_(g.dmin, today)+"일":""], "g");
-
     push(["","ORDER NO.","상태","PROJECT","도번","품명","외주발주","수량","현재 공정","최종납기","지남"], "h1", 1);
-
     g.items.slice().sort(function(a,b){ return num(a.r.orderNo)-num(b.r.orderNo); }).forEach(function(x){ var r=x.r, done=(x.st==="출고"||x.st==="완료"), late=!done && x.due && x.due<today;
-
       push(["", r.orderNo, (x.st||"-")+(x.al && x.al!=="done" && AL[x.al]?" / AL "+AL[x.al]:""), r.vendor||"", r.oldDrawingNo||r.partNo||"", r.partName||"", r.vendorName||"", Number(r.qty)||r.qty||"", obsProc_(r.orderNo), x.due||"", late?"+"+obsDays_(x.due, today)+"일":""], done?"i2":(x.st==="생산"?"ip":"i"), 1); });
-
     push([], "b", 1); });
-
   var ws=XLSX.utils.aoa_to_sheet(A), bd={ style:"thin", color:{ rgb:"98A2B3" } }, B={ top:bd, bottom:bd, left:bd, right:bd };
-
   ws["!cols"]=[10,13,22,22,14,34,18,16,18,11,9,8,11,11,10].map(function(w){ return { wch:w }; });
-
   ws["!rows"]=R.map(function(l, i){ var o={}; if(l) o.level=l; if(S[i]==="g") o.hpt=22; return o; });
-
   Object.keys(ws).forEach(function(k){ if(k.charAt(0)==="!") return; var c=XLSX.utils.decode_cell(k), kind=S[c.r], st={ alignment:{ horizontal:"center", vertical:"center", wrapText:true }, font:{ name:"맑은 고딕", sz:10, color:{ rgb:"101828" } } };
-
     if(kind==="h0" || kind==="h1"){ if(kind==="h1" && c.c===0){ ws[k].s={}; return; } st.fill={ patternType:"solid", fgColor:{ rgb:"344054" } }; st.font.color={ rgb:"FFFFFF" }; st.border=B; }
-
     else if(kind==="g"){ st.fill={ patternType:"solid", fgColor:{ rgb:"EEF4FF" } }; st.font.bold=(c.c===0); st.font.sz=11; st.border=B; if(c.c===14 && ws[k].v) st.font.color={ rgb:"D92D20" }; if(c.c===5 && ws[k].v) st.font.color={ rgb:"B42318" }; }
-
     else if(kind && kind.charAt(0)==="i"){ if(c.c===0){ ws[k].s={}; return; } st.border=B; if(kind==="i2") st.font.color={ rgb:"98A2B3" }; if(c.c===1) st.font.bold=true; if(c.c===5 || c.c===6) st.alignment.horizontal="left"; if(kind==="ip" && c.c===8){ st.font.color={ rgb:"B42318" }; st.font.bold=true; } if(c.c===10 && ws[k].v) st.font.color={ rgb:"D92D20" }; }
-
     ws[k].s=st; });
-
   ws["!outline"]={ above:true };
-
   return ws; }
-
 function obsXlsx_(L){ if(typeof XLSX==="undefined"){ alert("엑셀 모듈을 불러오는 중입니다. 잠시 후 다시 눌러 주세요."); return; }
   var A=[["관리번호","고객","PROJECT","도번","PO","품목 수","생산","품질검사대기","(수입·외관·측정·비젼)","AL3003 미할당","AL3003 일부 할당","AL3003 할당 완료","AL3003 사용 완료","재고","출고","완료","진행률(%)","검수일","최종납기(빠른)","최종납기(늦은)","납기 지난 일수","납기 지난 품목"]];
   var one=function(o){ var k=Object.keys(o); return k.length>1?k[0]+" 외 "+(k.length-1)+"건":(k[0]||""); };   // [수정] 화면과 같이 첫 1개 + 외 n건
@@ -13683,41 +13659,23 @@ function ctqTableHtml(agg){
     +'<div style="overflow:auto;"><table style="border-collapse:collapse;width:100%;font-size:13px;min-width:560px;"><thead><tr>'+head+'</tr></thead><tbody>'+trs+'</tbody></table></div>';
 }
 // ===== [추가] CTQ — 2026-10월부터는 검사일보(QMS 공유본) 기준, 그 전은 검사종합 엑셀 집계 =====
-
 //   검사일보 부적합 칸 → 검사종합과 같은 유형 이름으로 맞춤 (기능부적합 = LEAK) · 출하 '부적합 수량' 칸(d_qty)은 합계라 제외
-
 var CTQ_INS_FROM="2026-10";
-
 var CTQ_INS_MAP={ d_scr:"기스", d_dnt:"찍힘", d_stn:"얼룩", d_etc:"기타", p_mis:"누락", p_fst:"체결", d_gen:"일반치수", d_tol:"공차치수", d_mis:"누락", fnBad:"LEAK" };
-
 var __ctqIns=null, __ctqInsLoading=false;
-
 function ctqInsLoad_(cb){ if(__ctqIns){ cb&&cb(); return; } if(__ctqInsLoading){ return; } if(typeof insReadTypeFromSheet_!=="function"){ return; } __ctqInsLoading=true;
-
   var T=["incoming","shipping","measureS","measureL"], got={}, n=0;
-
   T.forEach(function(t){ insReadTypeFromSheet_(t, function(res){ got[t]=(res&&res.all)?res.all:((window.__insDupCache&&window.__insDupCache[t])||[]); n++;
-
     if(n===T.length){ __ctqIns=got; __ctqInsLoading=false; try{ cb&&cb(); }catch(_){} } }); }); }
-
 function ctqInsRows_(){ var out=[]; if(!__ctqIns) return out; var del=(typeof insDeletedIds!=="undefined"&&insDeletedIds)||{};
-
   Object.keys(__ctqIns).forEach(function(t){ (__ctqIns[t]||[]).forEach(function(r){ if(!r || (r._id && del[r._id])) return; var d=String(r.insDate||"").slice(0,10); if(!/^\d{4}-\d{2}/.test(d) || d.slice(0,7)<CTQ_INS_FROM) return;
-
     var defs={}; Object.keys(CTQ_INS_MAP).forEach(function(k){ var v=Number(r[k])||0; if(v>0){ var c=CTQ_INS_MAP[k]; defs[c]=(defs[c]||0)+v; } });
-
     var ins=(Number(r.insCnt)||0)+((t==="measureS"||t==="measureL")?(Number(r.fnCnt)||0):0);
-
     out.push({ t:t, r:r, d:d, ym:d.slice(0,7), ins:ins, defs:defs }); }); }); return out; }
-
 function ctqMonthlyEff_(){ var base=__ctqMonthly||{}, m={};
-
   Object.keys(base).forEach(function(ym){ if(!__ctqIns || ym<CTQ_INS_FROM) m[ym]=base[ym]; });   // 검사일보를 아직 못 읽었으면 엑셀 그대로
-
   if(__ctqIns) ctqInsRows_().forEach(function(x){ var mo=m[x.ym]||(m[x.ym]={ ins:0, defs:{} }); mo.ins+=x.ins; Object.keys(x.defs).forEach(function(c){ mo.defs[c]=(mo.defs[c]||0)+x.defs[c]; }); });
-
   return m; }
-
 function ctqSrcNote_(){ var y=+CTQ_INS_FROM.slice(0,4), m=+CTQ_INS_FROM.slice(5); var py=m===1?y-1:y, pm=m===1?12:m-1; return __ctqIns?('<span style="font-size:11.5px;color:#475467;">기준: '+py+'년 '+pm+'월까지 검사종합 엑셀 · <b>'+y+'년 '+m+'월부터 검사일보(QMS)</b></span>'):'<span style="font-size:11.5px;color:#B54708;">검사일보 불러오는 중 — 잠시 검사종합 기준으로 표시</span>'; }
 function ctqInPeriod_(dstr){ var m=/^(\d{4})-(\d{2})/.exec(String(dstr||"")); if(!m) return false; if(typeof ctqMode==="undefined"||ctqMode==="all") return true; if(ctqMode==="year") return m[1]===String(ctqYear); if(ctqMode==="month") return m[1]===String(ctqYear) && m[2]===("0"+ctqMonth).slice(-2); return true; }
 function ctqGradeCounts_(){
@@ -18508,133 +18466,69 @@ function coaTplInfos_(buf){
 // [수정] CFB 파일 지우기는 "/xl/…"처럼 앞에 / 가 있어야 찾음 (없으면 조용히 실패해 지운 시트·calcChain 파일이 남았음)
 function coaCfbDel_(cfb, p){ p=String(p).replace(/^\/+/,""); return XLSX.CFB.utils.cfb_del(cfb, "/"+p); }
 function coaXmlUnesc_(t){ return String(t==null?"":t).replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,"&"); }
-
 // [추가] 검사 시트(LEAK·FLOW·가압·TAP 등): 검사 일자 = 검사이력조회 날짜, 검사 사진만 지움(합격 도장·제목 상자는 그대로)
-
 var COA_TEST_KINDS_=[ { key:"leak", label:"LEAK", re:/LEAK|리크|누설/i }, { key:"flow", label:"FLOW", re:/FLOW|유량/i },
-
   { key:"pressure", label:"가압", re:/가압|PRESSURE/i }, { key:"vacuum", label:"진공", re:/진공|VACUUM/i },
-
   { key:"bolt", label:"TAP(BOLT)", re:/TAP|BOLT|탭/i }, { key:"led", label:"LED", re:/\bLED\b/i } ];
-
 // 검사이력조회(qcSearch)에서 도번의 S/N별 검사 날짜 받기 → { "016":{ leak:"2025-08-18", … } }
-
 async function coaQcHist_(draw){
-
   var url=(typeof qchistApiUrl==="function")?qchistApiUrl():""; if(!url) throw new Error("Apps Script 주소가 없습니다");
-
   var r=await fetch(url+"?mode=qcSearch&partNo="+encodeURIComponent(draw)+"&sn=", { cache:"no-store" }), d=await r.json();
-
   if(!d || !d.success) throw new Error((d&&d.error)||"검사이력 조회 실패");
-
   var m={}; (d.list||[]).forEach(function(it){ m[String(it.sn)]=it; }); return m;
-
 }
-
 function coaHistFor_(hist, tail){ if(!hist) return null; if(hist[tail]) return hist[tail];
-
   var n=parseInt(String(tail).replace(/\D/g,""),10), hit=null;
-
   Object.keys(hist).forEach(function(k){ var kk=String(k).replace(/^\d{5}-/,""); if(!hit && /^\d+$/.test(kk) && parseInt(kk,10)===n) hit=hist[k]; }); return hit; }
-
 function coaTestSheets_(out, skipSheets, hist, tails){
-
   var res={ items:[], pics:0 };
-
   var cfb=XLSX.CFB.read(new Uint8Array(out), { type:"array" }), dec=new TextDecoder("utf-8"), enc=new TextEncoder();
-
   var find=function(p){ var i=cfb.FullPaths.findIndex(function(x){ return x.replace(/^Root Entry\//,"")===p; }); return i>=0?cfb.FileIndex[i]:null; };
-
   var txt=function(p){ var f=find(p); return f?dec.decode(f.content):null; }, put=function(p,v){ var f=find(p); if(f){ f.content=enc.encode(v); f.size=f.content.length; } };
-
   var wbx=txt("xl/workbook.xml"), rel=txt("xl/_rels/workbook.xml.rels"), wb=XLSX.read(new Uint8Array(out), { type:"array", cellDates:false });
-
   var norm=function(p, base){ var parts=(base+"/"+p).split("/"), o=[]; parts.forEach(function(s){ if(s===".."){ o.pop(); } else if(s && s!==".") o.push(s); }); return o.join("/"); };
-
   var touched=false;
-
   (wbx.match(/<sheet [^>]*\/>/g)||[]).forEach(function(tag){
-
     var name=coaXmlUnesc_((tag.match(/name="([^"]*)"/)||[])[1]||""), rid=(tag.match(/r:id="([^"]+)"/)||[])[1];
-
     if(skipSheets[name]) return; var ws=wb.Sheets[name]; if(!ws || !ws["!ref"]) return;
-
     // 검사 일자 칸 찾기 (위쪽 15줄의 '검사 일자' 글자 오른쪽 첫 값 칸)
-
     var rg=XLSX.utils.decode_range(ws["!ref"]), dateRef=null;
-
     for(var r=rg.s.r;r<=Math.min(rg.e.r,rg.s.r+15) && !dateRef;r++) for(var c=rg.s.c;c<=Math.min(rg.e.c,rg.s.c+3);c++){
-
       var x=ws[XLSX.utils.encode_cell({ r:r, c:c })]; if(!x || !(/검\s*사\s*일\s*자/.test(String(x.v||"")) || /^\s*(\d+\.)?\s*(inspection\s*)?date\s*$/i.test(String(x.v||"")))) continue;   // 영문 양식 '1. Date'도
-
       for(var c2=c+1;c2<=c+8;c2++){ var y=ws[XLSX.utils.encode_cell({ r:r, c:c2 })]; if(y && y.v!==undefined && y.v!==""){ dateRef=XLSX.utils.encode_cell({ r:r, c:c2 }); break; } }
-
       if(!dateRef) dateRef=XLSX.utils.encode_cell({ r:r, c:c+2 }); break; }
-
     if(!dateRef) return;
-
     var tm=rid&&rel.match(new RegExp('<Relationship [^>]*Id="'+rid+'"[^>]*/>')), tg=tm&&(tm[0].match(/Target="([^"]+)"/)||[])[1]; if(!tg) return;
-
     var sp=tg.charAt(0)==="/"?tg.slice(1):norm(tg,"xl"), sx=txt(sp); if(sx==null) return;
-
     var srp=sp.replace(/([^\/]+)$/,"_rels/$1.rels"), srel=txt(srp)||"";
-
     var drId=(sx.match(/<drawing r:id="([^"]+)"/)||[])[1], dTm=drId&&srel.match(new RegExp('<Relationship [^>]*Id="'+drId+'"[^>]*/>')), dp=null, dx=null;
-
     if(dTm){ var dt=(dTm[0].match(/Target="([^"]+)"/)||[])[1]; dp=dt.charAt(0)==="/"?dt.slice(1):norm(dt, sp.replace(/\/[^\/]+$/,"")); dx=txt(dp); }
-
     var title=name+" "+(dx?(dx.match(/<a:t>[^<]*<\/a:t>/g)||[]).join(" ").replace(/<[^>]+>/g,""):"");
-
     var kind=null; COA_TEST_KINDS_.some(function(k){ if(k.re.test(title)){ kind=k; return true; } return false; }); if(!kind) return;
-
     // 날짜: 이 성적서 S/N들의 검사이력 중 가장 늦은 날짜
-
     var per=tails.map(function(t){ var h=coaHistFor_(hist, t), v=h?String(h[kind.key]||""):""; return { t:t, v:v }; });
-
     var ds=per.map(function(q){ return q.v; }).filter(function(v){ return /^\d{4}-\d{2}-\d{2}$/.test(v); }).sort(), date=ds.length?ds[ds.length-1]:"";
-
     if(date){ var a=date.split("-").map(Number), serial=Math.round((Date.UTC(a[0],a[1]-1,a[2])-Date.UTC(1899,11,30))/864e5); sx=coaXmlCell_(sx, dateRef, "n", serial); }
-
     else sx=coaXmlCell_(sx, dateRef, "x");   // 이력이 없으면 비움 (옛 날짜가 남지 않게)
-
     put(sp, sx); touched=true;
-
     // 사진(그림)만 지우기 — 도형(합격 도장 묶음·제목 글상자)은 그대로
-
     var removed=0;
-
     if(dx){ dx=dx.replace(/<xdr:(twoCellAnchor|oneCellAnchor|absoluteAnchor)\b[^>]*>[\s\S]*?<\/xdr:\1>/g, function(a){
-
         var body=a.replace(/<xdr:(from|to|pos|ext|clientData)\b[\s\S]*?(<\/xdr:\1>|\/>)/g,"");
-
         if(/^[^<]*<xdr:pic>/.test(body.replace(/^<xdr:\w+[^>]*>\s*/,""))){ removed++; return ""; } return a; });
-
       if(removed){ put(dp, dx);
-
         var drp=dp.replace(/([^\/]+)$/,"_rels/$1.rels"), drx=txt(drp);
-
         if(drx!=null){ drx=drx.replace(/<Relationship [^>]*\/>/g, function(rr){ var id=(rr.match(/Id="([^"]+)"/)||[])[1]; return (/\/image"|hdphoto/.test(rr) && dx.indexOf('"'+id+'"')<0)?"":rr; }); put(drp, drx); } } }
-
     res.pics+=removed;
-
     res.items.push({ sheet:name, kind:kind.label, date:date, per:per, pics:removed, mixed:ds.length>1 && ds[0]!==ds[ds.length-1] });
-
   });
-
   if(!touched) return { out:out, res:res };
-
   // 더 이상 아무 데서도 쓰지 않는 그림 파일 정리
-
   var used={}; cfb.FullPaths.forEach(function(fp, i){ var p=fp.replace(/^Root Entry\//,""); if(!/\.rels$/.test(p)) return; var t=dec.decode(cfb.FileIndex[i].content), base=p.replace(/_rels\/[^\/]+\.rels$/,"").replace(/\/$/,"");
-
     (t.match(/Target="[^"]+"/g)||[]).forEach(function(m){ var tg=m.slice(8,-1); used[tg.charAt(0)==="/"?tg.slice(1):norm(tg, base)]=1; }); });
-
   cfb.FullPaths.slice().forEach(function(fp){ var p=fp.replace(/^Root Entry\//,""); if(/^xl\/media\/[^\/]+$/.test(p) && !used[p]){ try{ coaCfbDel_(cfb, p); }catch(_){} } });
-
   return { out:XLSX.CFB.write(cfb, { fileType:"zip", type:"array", compression:true }), res:res };
-
 }
-
 function coaXmlEsc_(t){ return String(t==null?"":t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
 // 한 칸 바꾸기: kind "n"(숫자) / "s"(글자) / "x"(지우기, 서식은 남김)
 function coaXmlCell_(xml, ref, kind, v){
@@ -18831,332 +18725,169 @@ async function coaFindMeas_(root, draw, tails, log){
    · 양식이 INDIRECT("'"&S/N&"'!C12") 처럼 S/N 이름 시트를 참조하는 경우 → 매크로 없이 계산됨
    · 측정 파일 시트의 값을 원래 칸 위치(A1…) 그대로 옮김 (서식 제외). 같은 이름 시트가 이미 있으면 내용을 새 데이터로 바꿈 */
 // [추가] 측정 시트 서식: 머리글 굵게, 공차 벗어난 줄(NG) 빨간 굵은 글씨 + 연한 빨간 배경 — styles.xml에 필요한 서식만 추가
-
 // [추가] 기본 측정 시트 서식 (NeuroMeasure 'Inspection Report' 모양) — 양식 안에 원본 서식 측정 시트가 없을 때(유지너스 등) 사용
-
 //   제목 칸·결재란·머리 정보 테두리 / 머리글 줄 굵게 / 번호 줄·값 줄 점선 구분 / 숫자 0.0000 / 공차 벗어난 줄 빨간 굵은 글씨 / 눈금선 숨김
-
 function coaEnsureStdStyles_(getX, setX){
-
   var x=getX("xl/styles.xml"); if(!x) return null;
-
   var addTo=function(tag, child, item){ var re=new RegExp('<'+tag+'(\\s[^>]*)?>([\\s\\S]*?)</'+tag+'>'), m=x.match(re), idx;
-
     if(!m){ var self=x.match(new RegExp('<'+tag+'(\\s[^>]*)?/>')); if(self){ x=x.replace(self[0], '<'+tag+' count="1">'+item+'</'+tag+'>'); return 0; }
-
       if(tag!=="numFmts") return -1; x=x.replace(/<styleSheet([^>]*)>/, '<styleSheet$1><numFmts count="1">'+item+'</numFmts>'); return 0; }
-
     idx=(m[2].match(new RegExp('<'+child+'[\\s>/]','g'))||[]).length;
-
     var attrs=(m[1]||"").replace(/\s*count="\d+"/,""); var nw='<'+tag+' count="'+(idx+1)+'"'+attrs+'>'+m[2]+item+'</'+tag+'>'; x=x.replace(m[0], function(){ return nw; }); return idx; };   // [수정] 함수로 바꿈 — 서식 코드의 $ 문자($', $&)가 치환 패턴으로 해석돼 numFmts가 중복되던 문제(엑셀 '복구됨'·서식 깨짐)
-
   var nfId=187; while(new RegExp('numFmtId="'+nfId+'"').test(x)) nfId++;
-
   addTo("numFmts","numFmt",'<numFmt numFmtId="'+nfId+'" formatCode="0.0000"/>');
-
   var F=function(sz,b,col,name){ return '<font>'+(b?'<b/>':'')+'<sz val="'+sz+'"/>'+(col?'<color rgb="'+col+'"/>':'<color theme="1"/>')+'<name val="'+(name||"맑은 고딕")+'"/><family val="3"/></font>'; };
-
   var fT=addTo("fonts","font",F(20,1,null,"Times New Roman")), fN=addTo("fonts","font",F(9,0)), fB=addTo("fonts","font",F(9,1)), fR=addTo("fonts","font",F(9,1,"FFC00000"));
-
   var B=function(l,r,t,b){ var e=function(n,st){ return st?('<'+n+' style="'+st+'"><color rgb="FF404040"/></'+n+'>'):('<'+n+'/>'); }; return '<border>'+e("left",l)+e("right",r)+e("top",t)+e("bottom",b)+'<diagonal/></border>'; };
-
   var bAll=addTo("borders","border",B("thin","thin","thin","thin")), bHead=addTo("borders","border",B(null,null,"thin","thin")), bDot=addTo("borders","border",B(null,null,null,"hair")), bTopDot=addTo("borders","border",B(null,null,"hair",null));
-
   var fillH=addTo("fills","fill",'<fill><patternFill patternType="solid"><fgColor rgb="FFF2F4F7"/><bgColor indexed="64"/></patternFill></fill>');
-
   if([fT,fN,fB,fR,bAll,bHead,bDot,bTopDot,fillH].some(function(v){ return v<0; })) return null;
-
   var XF=function(f,b,h,nf,fill,wrap){ return '<xf numFmtId="'+(nf||0)+'" fontId="'+f+'" fillId="'+(fill||0)+'" borderId="'+b+'" xfId="0" applyFont="1" applyBorder="1"'+(nf?' applyNumberFormat="1"':'')+(fill?' applyFill="1"':'')+' applyAlignment="1"><alignment horizontal="'+h+'" vertical="center"'+(wrap?' wrapText="1"':'')+'/></xf>'; };
-
   var S={
-
     title:addTo("cellXfs","xf",XF(fT,bAll,"center")), box:addTo("cellXfs","xf",XF(fN,bAll,"center")), label:addTo("cellXfs","xf",XF(fB,bAll,"center",0,fillH)), val:addTo("cellXfs","xf",XF(fN,bAll,"left")),
-
     head:addTo("cellXfs","xf",XF(fB,bHead,"center",0,fillH)), no:addTo("cellXfs","xf",XF(fN,bTopDot,"center")), itxt:addTo("cellXfs","xf",XF(fN,bTopDot,"left")),
-
     num:addTo("cellXfs","xf",XF(fN,bDot,"right",nfId)), vtxt:addTo("cellXfs","xf",XF(fN,bDot,"center")), ev:addTo("cellXfs","xf",XF(fN,bDot,"left")),
-
     numNG:addTo("cellXfs","xf",XF(fR,bDot,"right",nfId)), vtxtNG:addTo("cellXfs","xf",XF(fR,bDot,"center")), evNG:addTo("cellXfs","xf",XF(fR,bDot,"left")) };
-
   if(Object.keys(S).some(function(k){ return S[k]<0; })) return null;
-
   setX("xl/styles.xml", x); return S;
-
 }
-
 function coaSheetXmlStd_(ws, S){
-
   var rg=ws["!ref"]?XLSX.utils.decode_range(ws["!ref"]):null; if(!rg || !S) return null;
-
   var V=function(r,c){ var x=ws[XLSX.utils.encode_cell({ r:r, c:c })]; return x?x.v:undefined; };
-
   var mk=coaSheetMarks_(ws); if(mk.head<0) return null;
-
   var isNM=/inspection/i.test(String(V(0,0)||"")) && mk.head>=6;   // NeuroMeasure 머리 모양(제목·결재란·품명…)이면 머리 서식까지
-
   var X=function(t){ return String(t==null?"":t).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); };
-
   var maxC=Math.max(7, rg.e.c), out=[];
-
   var head=mk.head, noC=0;
-
   for(var r=0;r<=rg.e.r;r++){
-
     var isItem=r>head && V(r,noC)!==undefined && /^\d+$/.test(String(V(r,noC)).trim()), ng=!!mk.ng[r], cells=[];
-
     for(var c=0;c<=maxC;c++){ var ref=XLSX.utils.encode_cell({ r:r, c:c }), x=ws[ref], has=x && x.v!==undefined && x.v!==null && x.v!=="", s=null;
-
       if(r<head){ if(!isNM) s=has?S.val:null;
-
         else if(r<4){ s=c<=4?S.title:S.box; }
-
         else s=(c===0||c===4)?S.label:S.val; }
-
       else if(r===head) s=S.head;
-
       else if(isItem) s=c===0?S.no:S.itxt;
-
       else { var numv=has && typeof x.v==="number"; s=numv?(ng?S.numNG:S.num):(c===7?(ng?S.evNG:S.ev):(ng?S.vtxtNG:S.vtxt)); }
-
       if(!has && (s===null || c>7)) continue;   /* 빈 칸 서식은 A~H만 */
-
       var sa=s!==null?' s="'+s+'"':"";
-
       if(!has){ cells.push('<c r="'+ref+'"'+sa+'/>'); continue; }
-
       if(x.t==="n" && isFinite(x.v)) cells.push('<c r="'+ref+'"'+sa+'><v>'+x.v+'</v></c>');
-
       else if(x.t==="b") cells.push('<c r="'+ref+'"'+sa+' t="b"><v>'+(x.v?1:0)+'</v></c>');
-
       else { var tv=(x.t==="d")?((x.v instanceof Date && !isNaN(x.v))?x.v.toISOString().slice(0,10):x.v):(x.w!=null&&x.t!=="s"?x.w:x.v); cells.push('<c r="'+ref+'"'+sa+' t="inlineStr"><is><t xml:space="preserve">'+X(tv)+'</t></is></c>'); } }
-
     var ht=(isNM && r<4)?' ht="15.75" customHeight="1"':' ht="15.75" customHeight="1"';
-
     out.push('<row r="'+(r+1)+'"'+ht+'>'+cells.join("")+'</row>'); }
-
   var merges=isNM?["A1:E4","F2:F3","G2:G3","H2:H3","B5:D5","F5:H5","B6:D6","F6:H6","B7:D7","F7:H7","B8:D8","F8:H8"].concat(head>=9?["B9:H9"]:[]):[];
-
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-
     +'<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:'+XLSX.utils.encode_cell({ r:rg.e.r, c:maxC })+'"/><sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15.75"/>'
-
     +'<cols><col min="1" max="1" width="9.66" customWidth="1"/><col min="2" max="2" width="11" customWidth="1"/><col min="3" max="8" width="10.5" customWidth="1"/></cols>'
-
     +'<sheetData>'+out.join("")+'</sheetData>'+(merges.length?('<mergeCells count="'+merges.length+'">'+merges.map(function(m){ return '<mergeCell ref="'+m+'"/>'; }).join("")+'</mergeCells>'):'')
-
     +'<printOptions horizontalCentered="1"/><pageMargins left="0.59" right="0.59" top="0.87" bottom="0.71" header="0.67" footer="0.47"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/></worksheet>';
-
 }
-
 function coaEnsureStyles_(getX, setX){
-
   var x=getX("xl/styles.xml"); if(!x) return null;
-
   var addTo=function(tag, child, item){ var re=new RegExp('<'+tag+'(\\s[^>]*)?>([\\s\\S]*?)</'+tag+'>'), m=x.match(re), idx;
-
     if(!m){ var self=x.match(new RegExp('<'+tag+'(\\s[^>]*)?/>')); if(!self) return -1; x=x.replace(self[0], '<'+tag+' count="1">'+item+'</'+tag+'>'); return 0; }
-
     idx=(m[2].match(new RegExp('<'+child+'[\\s>/]','g'))||[]).length;
-
     var attrs=(m[1]||"").replace(/\s*count="\d+"/,""); var nw='<'+tag+' count="'+(idx+1)+'"'+attrs+'>'+m[2]+item+'</'+tag+'>'; x=x.replace(m[0], function(){ return nw; }); return idx; };   // [수정] 함수로 바꿈 — 서식 코드의 $ 문자($', $&)가 치환 패턴으로 해석돼 numFmts가 중복되던 문제(엑셀 '복구됨'·서식 깨짐)
-
   var fB=addTo("fonts","font",'<font><b/><sz val="10"/><name val="맑은 고딕"/><family val="3"/></font>');
-
   var fR=addTo("fonts","font",'<font><b/><sz val="10"/><color rgb="FFC00000"/><name val="맑은 고딕"/><family val="3"/></font>');
-
   var fl=addTo("fills","fill",'<fill><patternFill patternType="solid"><fgColor rgb="FFFFE3E3"/><bgColor indexed="64"/></patternFill></fill>');
-
   if(fB<0||fR<0||fl<0) return null;
-
   var xB=addTo("cellXfs","xf",'<xf numFmtId="0" fontId="'+fB+'" fillId="0" borderId="0" xfId="0" applyFont="1"/>');
-
   var xN=addTo("cellXfs","xf",'<xf numFmtId="0" fontId="'+fR+'" fillId="'+fl+'" borderId="0" xfId="0" applyFont="1" applyFill="1"/>');
-
   if(xB<0||xN<0) return null;
-
   setX("xl/styles.xml", x); return { bold:xB, ng:xN };
-
 }
-
 // 측정 시트에서 머리글 줄·NG 줄 찾기 (No./Actual/Nominal/Up Tol/Low Tol 머리글 기준)
-
 function coaSheetMarks_(ws){
-
   var rg=ws["!ref"]?XLSX.utils.decode_range(ws["!ref"]):null; if(!rg) return { head:-1, ng:{} };
-
   var g=function(r,c){ var x=ws[XLSX.utils.encode_cell({ r:r, c:c })]; return x?x.v:undefined; }, col={}, head=-1;
-
   for(var r=rg.s.r;r<=Math.min(rg.e.r,rg.s.r+40) && head<0;r++){ for(var c=rg.s.c;c<=rg.e.c;c++){ var t=coaFillNorm_(g(r,c));
-
       if(t==="no."||t==="no") col.no=c; else if(t==="actual") col.a=c; else if(t==="nominal") col.n=c; else if(t==="uptol") col.up=c; else if(t==="lowtol") col.lo=c; }
-
     if(col.a!==undefined && col.n!==undefined) head=r; else col={}; }
-
   var ng={}; if(head<0) return { head:-1, ng:ng };
-
   var num=function(v){ var n=Number(v); return (v===""||v==null||isNaN(n))?null:n; };
-
   for(var r2=head+1;r2<=rg.e.r;r2++){ var a=num(g(r2,col.a)), n=num(g(r2,col.n)); if(a===null||n===null) continue;
-
     var up=col.up!==undefined?num(g(r2,col.up)):null, lo=col.lo!==undefined?num(g(r2,col.lo)):null, e=1e-9, bad;
-
     if(up!==null && lo!==null) bad=(a>n+up+e)||(a<n+lo-e); else bad=(a>n+e);   // 공차 Null(평면도·진원도 등) → Actual ≤ Nominal
-
     if(bad) ng[r2]=1; }
-
   return { head:head, ng:ng };
-
 }
-
 // [추가] 측정 시트를 양식에 있던 기존 측정 시트(원본 NeuroMeasure 형식)의 서식으로 만들기
-
 //   머리글(1~No.줄)은 같은 위치 서식, 데이터 줄은 '번호 줄'/'값 줄'/'빈 줄' 종류별 서식을 그대로 씀 → 테두리·글꼴·0.0000 형식·병합·열 너비·인쇄 설정 유지
-
 //   공차 벗어난 줄(NG)은 같은 서식에서 글자만 빨간 굵은 글씨
-
 function coaRowKind_(ws, r){
-
   var rg=ws["!ref"]?XLSX.utils.decode_range(ws["!ref"]):null; if(!rg) return "e";
-
   var a=ws[XLSX.utils.encode_cell({ r:r, c:0 })]; if(a && typeof a.v==="number") return "i";
-
   for(var c=rg.s.c;c<=rg.e.c;c++){ var x=ws[XLSX.utils.encode_cell({ r:r, c:c })]; if(x && x.v!==undefined && x.v!==null && String(x.v).trim()!=="") return "v"; }
-
   return "e";
-
 }
-
 function coaRedXfMaker_(getX, setX){
-
   var cache={}, x=null;
-
   var load=function(){ if(x===null) x=getX("xl/styles.xml")||""; return x; };
-
   var list=function(tag, child){ var m=load().match(new RegExp('<'+tag+'(\\s[^>]*)?>([\\s\\S]*?)</'+tag+'>')); if(!m) return null;
-
     return { all:m[0], attrs:(m[1]||"").replace(/\s*count="\d+"/,""), body:m[2], items:m[2].match(new RegExp('<'+child+'\\b[^>]*/>|<'+child+'\\b[^>]*>[\\s\\S]*?</'+child+'>','g'))||[] }; };
-
   var push=function(tag, child, item){ var L=list(tag, child); if(!L) return -1; x=x.replace(L.all, '<'+tag+' count="'+(L.items.length+1)+'"'+L.attrs+'>'+L.body+item+'</'+tag+'>'); return L.items.length; };
-
   return { red:function(s){ s=+s||0; if(cache[s]!==undefined) return cache[s];
-
       var X=list("cellXfs","xf"), F=list("fonts","font"); if(!X||!F||!X.items[s]){ cache[s]=s; return s; }
-
       var xf=X.items[s], fid=+((xf.match(/fontId="(\d+)"/)||[])[1]||0), font=F.items[fid]||'<font><sz val="10"/></font>';
-
       var nf=font.replace(/<color\b[^>]*\/>/g,""); if(/^<font\s*\/>$/.test(nf)) nf='<font></font>';
-
       if(!/<b\s*\/>/.test(nf)) nf=nf.replace(/^<font([^>]*)>/,'<font$1><b/>');
-
       nf=/<(name|family|charset|scheme)\b/.test(nf) ? nf.replace(/<(name|family|charset|scheme)\b/, '<color rgb="FFFF0000"/><$1') : nf.replace("</font>",'<color rgb="FFFF0000"/></font>');
-
       var nfid=push("fonts","font",nf); if(nfid<0){ cache[s]=s; return s; }
-
       var nxf=xf.replace(/fontId="\d+"/,'fontId="'+nfid+'"'); if(!/fontId=/.test(nxf)) nxf=nxf.replace(/^<xf\b/,'<xf fontId="'+nfid+'"');
-
       if(!/applyFont=/.test(nxf)) nxf=nxf.replace(/^<xf\b/,'<xf applyFont="1"'); else nxf=nxf.replace(/applyFont="\d"/,'applyFont="1"');
-
       var r=push("cellXfs","xf",nxf); cache[s]=r<0?s:r; return cache[s]; },
-
     save:function(){ if(x!==null) setX("xl/styles.xml", x); } };
-
 }
-
 function coaSheetXmlFmt_(ws, oldXml, oldWs, red){
-
   var X=function(t){ return String(t==null?"":t).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); };
-
   var sdm=oldXml.match(/<sheetData\s*\/>|<sheetData>([\s\S]*?)<\/sheetData>/); if(!sdm) return null;
-
   // 기존 시트의 줄별 서식
-
   var oRows={};
-
   (sdm[1]||"").replace(/<row ([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g, function(all, at, inner){ var r=+((at.match(/\br="(\d+)"/)||[])[1]||0); if(!r) return all;
-
     var cells={}; (inner||"").replace(/<c r="([A-Z]+)\d+"([^>]*?)(?:\/>|>[\s\S]*?<\/c>)/g, function(a2, col, cat){ var s=(cat.match(/\bs="(\d+)"/)||[])[1]; cells[XLSX.utils.decode_col(col)]=s||"0"; return a2; });
-
     oRows[r-1]={ attr:at.replace(/\s*\br="\d+"/,"").replace(/\s*spans="[^"]*"/,""), cells:cells }; return all; });
-
   var oMk=coaSheetMarks_(oldWs), nMk=coaSheetMarks_(ws); if(oMk.head<0 || nMk.head<0) return null;
-
   var oMax=Math.max.apply(null, Object.keys(oRows).map(Number).concat([0]));
-
   // 종류별 대표 서식: 데이터 영역에서 가장 많이 나온 모양
-
   var typ={}; ["i","v","e"].forEach(function(k){ var cnt={}, best=null, bn=0;
-
     for(var r=oMk.head+2;r<=oMax;r++){ if(!oRows[r] || coaRowKind_(oldWs, r)!==k) continue; var key=JSON.stringify(oRows[r]); cnt[key]=(cnt[key]||0)+1; if(cnt[key]>bn){ bn=cnt[key]; best=oRows[r]; } }
-
     if(!best) for(var r2=oMk.head+1;r2<=oMax;r2++){ if(oRows[r2] && coaRowKind_(oldWs, r2)===k){ best=oRows[r2]; break; } }
-
     typ[k]=best; });
-
   var shift=oMk.head-nMk.head;   // 머리글 줄 위치 차이(보통 0)
-
   var rg=ws["!ref"]?XLSX.utils.decode_range(ws["!ref"]):{ s:{r:0,c:0}, e:{r:0,c:0} };
-
   var nLast=nMk.head; for(var r3=rg.e.r;r3>nMk.head;r3--){ if(coaRowKind_(ws, r3)!=="e"){ nLast=r3; break; } }
-
   var maxR=Math.max(nLast, oMax-shift), maxC=rg.e.c, out=[];
-
   for(var r=0;r<=maxR;r++){
-
     var src=null;
-
     if(r<=nMk.head) src=oRows[r+shift]||null;
-
     else { var k=r>nLast?"e":coaRowKind_(ws, r), o=oRows[r+shift], ok=o?coaRowKind_(oldWs, r+shift):null;
-
       if(k==="e") src=(r>nLast && o)?(typ.e||o):(typ.e||null);
-
       else src=(o && ok===k)?o:(typ[k]||o||null); }
-
     var ng=!!nMk.ng[r], cols={};
-
     if(src) Object.keys(src.cells).forEach(function(c){ cols[c]=1; });
-
     for(var c=rg.s.c;c<=rg.e.c;c++){ var x=ws[XLSX.utils.encode_cell({ r:r, c:c })]; if(x && x.v!==undefined && x.v!==null && x.v!=="") cols[c]=1; }
-
     var cs=Object.keys(cols).map(Number).sort(function(a,b){ return a-b; }).map(function(c){ if(c>maxC) maxC=c;
-
       var ref=XLSX.utils.encode_cell({ r:r, c:c }), x=ws[ref], s=src&&src.cells[c]!==undefined?src.cells[c]:null;
-
       if(s!==null && ng && x && x.v!==undefined && x.v!=="" && red) s=red(s);
-
       var sa=s!==null?' s="'+s+'"':"";
-
       if(!x || x.v===undefined || x.v===null || x.v==="") return '<c r="'+ref+'"'+sa+'/>';
-
       if(x.t==="n" && isFinite(x.v)) return '<c r="'+ref+'"'+sa+'><v>'+x.v+'</v></c>';
-
       if(x.t==="b") return '<c r="'+ref+'"'+sa+' t="b"><v>'+(x.v?1:0)+'</v></c>';
-
       if(x.t==="d"){ var d=x.v instanceof Date?x.v:new Date(x.v); return '<c r="'+ref+'"'+sa+' t="inlineStr"><is><t xml:space="preserve">'+X(isNaN(d)?x.v:d.toISOString().slice(0,10))+'</t></is></c>'; }
-
       return '<c r="'+ref+'"'+sa+' t="inlineStr"><is><t xml:space="preserve">'+X(x.w!=null&&x.t!=="s"?x.w:x.v)+'</t></is></c>'; }).join("");
-
     if(!cs && !src) continue;
-
     out.push('<row r="'+(r+1)+'"'+(src&&src.attr?' '+src.attr.trim():'')+'>'+cs+'</row>'); }
-
   var xml=oldXml.replace(sdm[0], '<sheetData>'+out.join("")+'</sheetData>');
-
   xml=xml.replace(/<dimension ref="[^"]*"\s*\/>/, '<dimension ref="A1:'+XLSX.utils.encode_cell({ r:maxR, c:maxC })+'"/>')
-
     .replace(/(<sheetPr\b[^>]*?)\s*codeName="[^"]*"/,"$1").replace(/(<worksheet\b[^>]*?)\s*xr:uid="[^"]*"/,"$1")   // 같은 코드 이름·ID 중복 방지 (매크로 파일)
     .replace(/\s*tabSelected="1"/g,"").replace(/<selection [^>]*\/>/g,"").replace(/\s*topLeftCell="[^"]*"/g,"")
-
     .replace(/<(legacyDrawing|legacyDrawingHF|drawing|picture|oleObjects|controls|tableParts)\b[^>]*\/>/g,"")
-
     .replace(/<(oleObjects|controls|tableParts|hyperlinks)\b[\s\S]*?<\/\1>/g,"")
-
     .replace(/(<pageSetup\b[^>]*?)\s*r:id="[^"]*"/,"$1");
-
   return xml;
-
 }
-
 function coaSheetXml_(ws, st){
   var X=function(t){ return String(t==null?"":t).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); };
   var rows={};
@@ -19349,15 +19080,10 @@ function coaEugPick_(subs, spec, occ){
   return subs[Math.min(occ, subs.length-1)];
 }
 // [추가] 양식 줄 ↔ 측정 항목 짝짓기 — 측정 프로그램 번호가 바뀌어 CMM NUMBER와 측정 No.가 어긋나도 맞춤
-
 //   1) 양식 SPEC 숫자 = 측정 Nominal(절댓값)인 항목만 후보 (각도 ∠25 → 25, 위치도 0.005 → Nominal 0.005)
-
 //   2) 후보가 하나뿐인 줄들로 번호 차이(측정 No. − CMM NUMBER)의 대표값을 구함 (예: +2 → 대부분 -2 등)
-
 //   3) 후보가 여럿이면 'CMM NUMBER + 번호 차이'에 가장 가까운 No.를 고르고, 이미 쓴 항목은 피함
-
 //   SPEC에 숫자가 없으면 같은 No.에서 순서대로 (기존 방식)
-
 function coaEugMatch_(tRows, pos){
   var items=[]; Object.keys(pos).forEach(function(no){ pos[no].forEach(function(x, k){ items.push({ no:Number(no), k:k, ref:x.ref, item:x.item, nom:x.nom, val:x.val }); }); });
   var specNum=function(s){ s=String(s==null?"":s); var m=s.replace(/[∠°˚]/g,"").match(/-?\d+(\.\d+)?/); return m?Math.abs(Number(m[0])):NaN; };
@@ -19950,6 +19676,15 @@ async function cfdFind_(ov, reindex){
   if(!__cfd.src){ var h=await cfdPick_("src"); if(!h) return; }
   if(!q && !reindex){ box.innerHTML='<div style="color:#B54708;">키워드를 입력하세요 (파일 이름에 들어간 단어 — 도번·S/N·고객명 등)</div>'; return; }
   if(!(await cfdPerm_(__cfd.src, "read"))){ box.innerHTML='<div style="color:#B42318;">검색 폴더 읽기 권한이 없습니다 — 📁 검색 폴더 연결을 다시 눌러 주세요.</div>'; return; }
+  var wantX=ov.querySelector("#cfd-tx").checked, wantC=ov.querySelector("#cfd-tc").checked, wantP=ov.querySelector("#cfd-tp").checked, inDir=ov.querySelector("#cfd-td").checked;
+  // [추가] CAD·PDF만 찾을 때는 MAIN PC 도면 서버가 미리 읽어 둔 목록에서 바로 찾음 (10만 개 폴더를 이 PC가 다시 읽지 않음)
+  //   · 엑셀까지 찾거나, 서버가 꺼져 있거나, 검색 폴더가 도면 서버 폴더 밖이면 예전처럼 이 PC가 직접 읽음
+  if(!reindex && q && !wantX && (wantC || wantP)){
+    __cfd.busy=true; box.innerHTML='<div style="color:#475467;font-weight:600;">🛰 도면 서버 목록에서 찾는 중…</div>';
+    var sv=null; try{ sv=await cfdSrvFind_(q, [].concat(wantC?["dwg","dxf"]:[], wantP?["pdf"]:[]), inDir); }catch(_){}
+    __cfd.busy=false;
+    if(sv && sv.items){ cfdShow_(ov, box, sv.items.filter(function(f){ return cfdMatch_(inDir?f.rel:f.name, q); }), sv); return; }
+  }
   if(reindex || !__cfd.idx || __cfd.idxRoot!==__cfd.src){
     __cfd.busy=true; __cfd.abort=false; var t0=Date.now();
     box.innerHTML='<div style="border:1px solid #D0D5DD;border-radius:10px;padding:10px 12px;background:#F9FAFB;"><div style="display:flex;gap:8px;align-items:center;font-weight:700;"><span>📂 폴더 읽는 중… (처음 한 번 · NAS는 시간이 걸릴 수 있음)</span><span style="flex:1"></span><button type="button" data-x="abort" style="border:1px solid #D0D5DD;background:#fff;border-radius:8px;padding:4px 10px;cursor:pointer;">중지</button></div><div id="cfd-pg" style="font-size:12.5px;color:#475467;margin-top:6px;"></div><div id="cfd-pgs" style="font-size:12px;color:#8A93A6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div></div>';
@@ -19961,20 +19696,60 @@ async function cfdFind_(ov, reindex){
     var lb=ov.querySelector("#cfd-idx"); if(lb) lb.textContent="파일 "+__cfd.idx.length.toLocaleString()+"개 읽어 둠";
     if(!q){ box.innerHTML='<div style="color:#027A48;">다시 읽었습니다 — 파일 '+__cfd.idx.length.toLocaleString()+'개. 키워드를 입력하고 🔎 검색.</div>'; return; }
   }
-  var wantX=ov.querySelector("#cfd-tx").checked, wantC=ov.querySelector("#cfd-tc").checked, wantP=ov.querySelector("#cfd-tp").checked, inDir=ov.querySelector("#cfd-td").checked;
   var res=__cfd.idx.filter(function(f){ if(!((wantX && CFD_EXT_X.test(f.name)) || (wantC && CFD_EXT_C.test(f.name)) || (wantP && CFD_EXT_P.test(f.name)))) return false; return cfdMatch_(inDir?f.rel:f.name, q); });
+  cfdShow_(ov, box, res, null);
+}
+// 도면 서버 /findfiles 로 찾기 → { items:[{h:null,name,dir,rel,mt}], more, time, root } · 못 쓰면 null
+// 서버 경로는 도면 서버 폴더 기준이라, 연결한 검색 폴더(=그 폴더 또는 안쪽) 기준 경로로 바꿔 씀
+function cfdSrvQ_(q){   // 서버에는 넓게(놓치지 않게) 묻고, 정확한 판정은 cfdMatch_가 함 — S/N 키워드는 앞 번호만
+  return String(q||"").replace(/(\d),(?=\d+(?![\d-]))/g, "$1\u0001").split(/[,，]/).map(function(g){
+    return g.replace(/\u0001/g, ",").trim().toLowerCase().split(/\s+/).filter(Boolean).map(function(w){ var m=w.match(/^(\d{4,6})-\d+(?:[,~]\d+)*$/); return m?m[1]+"-":w; }).join(" "); })
+    .filter(Boolean).join("|"); }
+function cfdSrvSub_(rootName){   // 연결 폴더의 도면 서버 폴더 기준 하위 경로 ("" = 그 폴더 자체) · 모르면 null
+  var h=__cfd.src, rn=String(rootName||"").toLowerCase(), hn=String(h&&h.name||"").toLowerCase(); if(!h || !rn) return null;
+  if(hn===rn) return "";
+  var segs=cfdSrcPath_().replace(/[\\\/]+$/,"").split(/[\\\/]+/), i=-1;
+  segs.forEach(function(s, k){ if(s.toLowerCase()===rn) i=k; });
+  if(i<0) return null; var sub=segs.slice(i+1);
+  if(!sub.length || sub[sub.length-1].toLowerCase()!==hn) return null;
+  return sub.join("/"); }
+async function cfdSrvFind_(q, exts, inDir){
+  if(typeof DRAWING_SERVER==="undefined" || typeof DWG_SERVER_HTTP==="undefined") return null;
+  var url="/findfiles?q="+encodeURIComponent(cfdSrvQ_(q))+"&ext="+exts.join(",")+"&dir="+(inDir?1:0)+"&limit=5000&_t="+Date.now(), res=null;
+  // https(GitHub) → 사내 http 서버: 크롬 '로컬 네트워크 접근' 옵션을 붙여 보고, 안 되면 https(8443)로
+  var tries=[[DWG_SERVER_HTTP,"local"],[DWG_SERVER_HTTP,"private"],[DWG_SERVER_HTTP,""],[DWG_SERVER_SSL,""]];
+  for(const t of tries){
+    var ctl=new AbortController(), tm=setTimeout(function(){ ctl.abort(); }, 6000);
+    try{ var o={ cache:"no-store", mode:"cors", signal:ctl.signal }; if(t[1]) o.targetAddressSpace=t[1];
+      var r=await fetch(t[0]+url, o); if(r.status===404){ clearTimeout(tm); return null; }   // 서버가 아직 예전 버전
+      if(r.ok){ res=await r.json(); clearTimeout(tm); break; } }catch(_){ }
+    clearTimeout(tm); }
+  if(!res || !res.ok || !Array.isArray(res.items)) return null;
+  var sub=cfdSrvSub_(res.root); if(sub===null) return null;   // 검색 폴더가 도면 서버 폴더 밖 → 직접 읽기
+  var pre=sub?sub.toLowerCase()+"/":"", out=[];
+  res.items.forEach(function(it){ var rel=String(it[0]||""); if(pre && rel.toLowerCase().indexOf(pre)!==0) return;
+    rel=rel.slice(pre.length).replace(/\//g, "\\"); var k=rel.lastIndexOf("\\");
+    out.push({ h:null, name:String(it[1]||rel.slice(k+1)), dir:k>=0?rel.slice(0,k):"", rel:rel, mt:(+it[2]||0)*1000 }); });
+  return { items:out, more:!!res.more, time:+res.time||0, root:res.root };
+}
+// 서버 목록 파일은 필요할 때만 연결 폴더에서 경로대로 찾아 들어감 (전체를 다시 읽지 않음)
+async function cfdFileH_(r){ if(r.h) return r.h; var d=__cfd.src, p=r.rel.split("\\");
+  for(var i=0;i<p.length-1;i++) d=await d.getDirectoryHandle(p[i]);
+  r.h=await d.getFileHandle(p[p.length-1]); return r.h; }
+function cfdShow_(ov, box, res, sv){
   res.sort(function(a,b){ return a.rel.localeCompare(b.rel, "ko"); });
   __cfd.res=res; __cfd.sel={};
-  if(!res.length){ box.innerHTML='<div style="color:#B54708;">검색 결과가 없습니다. (파일 '+__cfd.idx.length.toLocaleString()+'개 중 · 새 파일이면 🔄 다시 읽기)</div>'; return; }
+  var srvNote=sv?'<div style="font-size:12px;color:#475467;margin-bottom:6px;">🛰 MAIN PC 도면 서버 목록에서 찾음'+(sv.time?' ('+cfdFmtDate_(sv.time*1000)+' 기준)':'')+' · 방금 넣은 도면이 안 보이면 <a href="'+DWG_SERVER_HTTP+'/reindex" target="_blank" rel="noopener">도면 서버 색인 갱신</a> 후 잠시 뒤 다시 검색'+(sv.more?' · <b style="color:#B54708;">결과가 너무 많아 일부만 받음 — 키워드를 더 좁히세요</b>':'')+'</div>':'';
+  if(!res.length){ box.innerHTML=srvNote+'<div style="color:#B54708;">검색 결과가 없습니다. '+(sv?'':'(파일 '+__cfd.idx.length.toLocaleString()+'개 중 · 새 파일이면 🔄 다시 읽기)')+'</div>'; return; }
   var CAP=500, show=res.slice(0, CAP);
-  box.innerHTML='<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap;"><b>'+res.length+'개 찾음</b>'+(res.length>CAP?'<span style="color:#B54708;font-size:12px;">(앞 '+CAP+'개만 표시 — 키워드를 더 좁히세요)</span>':'')+'<span style="flex:1"></span><span id="cfd-selcnt" style="font-weight:700;color:#5B3EAE;">선택 없음</span><button type="button" data-x="all" style="border:1px solid #D0D5DD;background:#fff;border-radius:6px;padding:3px 10px;cursor:pointer;">모두 선택</button><button type="button" data-x="none" style="border:1px solid #D0D5DD;background:#fff;border-radius:6px;padding:3px 10px;cursor:pointer;">선택 해제</button></div>'
+  box.innerHTML=srvNote+'<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap;"><b>'+res.length+'개 찾음</b>'+(res.length>CAP?'<span style="color:#B54708;font-size:12px;">(앞 '+CAP+'개만 표시 — 키워드를 더 좁히세요)</span>':'')+'<span style="flex:1"></span><span id="cfd-selcnt" style="font-weight:700;color:#5B3EAE;">선택 없음</span><button type="button" data-x="all" style="border:1px solid #D0D5DD;background:#fff;border-radius:6px;padding:3px 10px;cursor:pointer;">모두 선택</button><button type="button" data-x="none" style="border:1px solid #D0D5DD;background:#fff;border-radius:6px;padding:3px 10px;cursor:pointer;">선택 해제</button></div>'
     +'<div style="max-height:360px;overflow:auto;border:1px solid #EAECF0;border-radius:8px;background:#fff;"><table style="width:100%;border-collapse:collapse;font-size:12.5px;"><thead><tr style="background:#F2F4F7;position:sticky;top:0;"><th style="width:30px;padding:6px;"></th><th style="text-align:left;padding:6px;">파일 이름</th><th style="text-align:left;padding:6px;">폴더</th><th style="padding:6px;white-space:nowrap;">수정일</th><th style="padding:6px;">크기</th></tr></thead><tbody>'
     +show.map(function(r, i){ var pdf=CFD_EXT_P.test(r.name);
-      return '<tr style="border-top:1px solid #F2F4F7;"><td style="text-align:center;padding:4px;"><input type="checkbox" data-ck="'+i+'"></td><td style="padding:4px 6px;">'+(pdf?'📕 ':CFD_EXT_C.test(r.name)?'📐 ':'📗 ')+cfdE_(r.name)+'</td><td style="padding:4px 6px;color:#667085;">'+cfdE_(r.dir||"(연결 폴더)")+'</td><td data-md="'+i+'" style="padding:4px 6px;color:#667085;white-space:nowrap;text-align:center;"></td><td data-sz="'+i+'" style="padding:4px 6px;color:#667085;text-align:right;white-space:nowrap;"></td></tr>'; }).join("")
+      return '<tr style="border-top:1px solid #F2F4F7;"><td style="text-align:center;padding:4px;"><input type="checkbox" data-ck="'+i+'"></td><td style="padding:4px 6px;">'+(pdf?'📕 ':CFD_EXT_C.test(r.name)?'📐 ':'📗 ')+cfdE_(r.name)+'</td><td style="padding:4px 6px;color:#667085;">'+cfdE_(r.dir||"(연결 폴더)")+'</td><td data-md="'+i+'" style="padding:4px 6px;color:#667085;white-space:nowrap;text-align:center;">'+(r.mt?cfdFmtDate_(r.mt):'')+'</td><td data-sz="'+i+'" style="padding:4px 6px;color:#667085;text-align:right;white-space:nowrap;"></td></tr>'; }).join("")
     +'</tbody></table></div>';
   // 수정일·크기는 보이는 줄만 나중에 채움 (NAS 파일을 하나씩 열어 봐야 해서)
   (async function(){ for(var i=0;i<Math.min(show.length, 200);i++){ if(__cfd.res!==res) return;
-    try{ var f=await show[i].h.getFile(); var a=box.querySelector('[data-md="'+i+'"]'), b=box.querySelector('[data-sz="'+i+'"]'); if(a) a.textContent=cfdFmtDate_(f.lastModified); if(b) b.textContent=cfdFmtSize_(f.size); }catch(_){} } })();
+    try{ var f=await (await cfdFileH_(show[i])).getFile(); var a=box.querySelector('[data-md="'+i+'"]'), b=box.querySelector('[data-sz="'+i+'"]'); if(a) a.textContent=cfdFmtDate_(f.lastModified); if(b) b.textContent=cfdFmtSize_(f.size); }catch(_){} } })();
 }
 
 // 선택 파일 → 붙여넣기 폴더 복사 (같은 이름이 있으면 덮어쓸지 물음 — 아니면 (1)(2)… 붙임)
@@ -19999,7 +19774,7 @@ async function cfdCopy_(ov, thenPdf){
       // 이번에 고른 파일끼리 이름이 같거나(다른 폴더) 덮어쓰기 안 함이면 번호 붙임
       while(used[name.toLowerCase()] || (!overwrite && exists.indexOf(r.name)>=0 && await cfdExists_(__cfd.dst, name))){ name=base+"("+n+")"+ext; n++; }
       used[name.toLowerCase()]=1;
-      var f=await r.h.getFile();
+      var f=await (await cfdFileH_(r)).getFile();
       var fh=await __cfd.dst.getFileHandle(name, { create:true }), w=await fh.createWritable();
       await w.write(f); await w.close();
       done.push({ src:r, name:name });
@@ -22420,7 +22195,6 @@ function ftPlanMain_(){
     var st=""; try{ st=computeProductStatus(r)||""; }catch(_){} if(/완료|출고/.test(st)) return;
     var f=function(fn){ try{ return Math.max(0, Number(fn(r))||0); }catch(_){ return 0; } };
     var shp=Math.min(q, typeof computeStockPreShip==="function"?f(computeStockPreShip):0), rest=q-shp; if(rest<=0) return;   // 일부 출고분 제외
-
     var wait=0; if(st==="생산" || !st){ ["computeWaitDeliver","computeWaitClean","computeWaitVision","computeWaitMeasure","computeWaitIncomingInspection"].forEach(function(n){ if(typeof window[n]==="function") wait+=f(window[n]); }); }
     var pn=(st==="생산" || !st)?Math.max(0, rest-wait):0;   // 생산 단계 중 아직 다음 공정으로 안 넘어간 수량
     if(ftPlan_().needBy!=="prod") pn=rest;   // [수정] 기본: 피팅 필요 = 미납 전체 (수입·측정 단계도 아직 용접 전일 수 있음)
@@ -22666,7 +22440,6 @@ function ftPoPop_(){
   draw();
 }
 function ftClick_(e){
-
   var t=e.target, tb=t.closest("[data-tab]"), a=t.closest("[data-a]"); if(tb){ __ft.tab=tb.getAttribute("data-tab"); __ft.q=""; ftRender_(); return; } if(!a) return; var k=a.getAttribute("data-a");
   if(k==="in") return ftInPop_(); if(k==="out") return ftOutPop_("out"); if(k==="use") return ftOutPop_("use"); if(k==="ret") return ftOutPop_("ret", null, "ret"); if(k==="vin") return ftOutPop_("ret", null, "vin");
   if(k==="pull"){ a.textContent="불러오는 중…"; ftPull_(true); return; }
@@ -22814,7 +22587,6 @@ function ftOutPop_(type, pre, kind0){
       +'<tr><td><input id="fto-ns" list="ft-specs" placeholder="규격 직접 추가 (예: S4FN)"></td><td></td><td><input id="fto-nq" type="number" placeholder="수량" style="width:90px;"></td><td colspan="2"><button type="button" class="ft-btn sm" data-x="ladd">＋ 추가</button></td></tr></tbody><tfoot><tr><th colspan="2">합계 '+st.lines.length+'종</th><th>'+sum+'</th><th colspan="2"></th></tr></tfoot></table>';
     body.querySelectorAll(".fto-p").forEach(function(i){ i.addEventListener("change", function(){ st.prods[+i.getAttribute("data-i")].prod=i.value.trim(); draw(); }); });
     body.querySelectorAll(".fto-pq").forEach(function(i){ i.addEventListener("change", function(){ st.prods[+i.getAttribute("data-i")].qty=i.value; draw(); }); });
-
     body.querySelectorAll(".fto-lq").forEach(function(i){ i.addEventListener("change", function(){ st.manual[i.getAttribute("data-k")]=ftN_(i.value); draw(); }); });
     body.querySelectorAll(".fto-own").forEach(function(i){ i.addEventListener("change", function(){ st.own[i.getAttribute("data-k")]=Math.max(0,ftN_(i.value)); draw(); }); });
     st.ownOf=ownOf;
@@ -34673,7 +34445,6 @@ function insGuideUrgent_(draw, ri){ var D=insNormDraw_(draw); if(!D) return []; 
 function insDrawGuide_(draw, ri, urgOnly){
   if(typeof insType!=="undefined" && insType!=="shipping") return; var D=insNormDraw_(draw); if(!D) return;
   if(urgOnly){ var o0=document.getElementById("ins-guide"); if(o0) o0.remove(); }
-
   var old=document.getElementById("ins-guide"); if(old && old.getAttribute("data-d")===D && String(window.__insGuideRi)===String(ri) && Date.now()-(+old.getAttribute("data-t")||0)<1500) return;   // 같은 도번 연속 호출(Enter+change) 중복 방지
   var L=insGuideRows_(draw, ri); if(old) old.remove(); if(L===null) return; if(urgOnly) L=L.filter(function(o){ return o.urg; });
   var E=insEsc, box=document.createElement("div"); box.id="ins-guide"; box.setAttribute("data-d", D); box.setAttribute("data-t", Date.now()); window.__insGuideRi=ri;
@@ -34682,7 +34453,6 @@ function insDrawGuide_(draw, ri, urgOnly){
   if(urgOnly) setTimeout(function(){ try{ box.style.borderColor="#D92D20"; box.firstChild.style.background="#B42318"; }catch(_){} },0);
   box.style.cssText="position:fixed;"+(formOpen?"top:10px;":"bottom:"+(narrow?"76px":"86px")+";")+"right:"+(narrow?"8px":"14px")+";width:min(800px,calc(100vw - "+(narrow?16:28)+"px));max-height:"+(formOpen?"38vh":"46vh")+";overflow:auto;-webkit-overflow-scrolling:touch;background:#fff;border:2px solid #1F2A44;border-radius:12px;box-shadow:0 12px 34px rgba(16,24,40,.28);z-index:2147483100;font-size:13px;color:#101828;";
   var W=insGuideWeek_();
-
   box.innerHTML='<div style="position:sticky;top:0;background:#1F2A44;color:#fff;padding:8px 12px;display:flex;align-items:center;gap:8px;"><b style="font-size:14px;white-space:nowrap;">'+(urgOnly?'⚠ '+E(D)+' — 미납·검수·분출 '+L.length+'건':'📋 '+E(D)+' — 출고 대상 '+L.length+'건')+'</b><span style="font-size:11px;opacity:.8;flex:1;min-width:0;'+(narrow?'display:none;':'')+'">검수·검수지연·특별납기·분출(~'+insGuideDispRange_().e.slice(5)+' 납기) 한눈에'+(ri==null?'':' · ➕ 누르면 '+(ri==="form"?'입력창':(Number(ri)+1)+'번째 행')+' 출고No에 넣음')+'</span><span style="flex:'+(narrow?'1':'0')+';"></span><button type="button" data-g="x" style="background:none;border:1px solid rgba(255,255,255,.5);color:#fff;border-radius:6px;padding:2px 9px;cursor:pointer;white-space:nowrap;flex:none;">닫기 ✕</button></div>'
     +(L.length && narrow?L.map(function(o){ var late=o.due && o.due<((typeof insplistToday_==="function")?insplistToday_():"");
         return '<div style="border-top:1px solid #EAECF0;padding:8px 10px;'+(o.noMat?'opacity:.6;background:#F2F4F7;':(o.full?'opacity:.55;':(o.rank===0?'background:#FFFBFA;':'')))+'"><div>'+(o.taken>0?'<span style="display:inline-block;white-space:nowrap;font-size:11.5px;font-weight:800;color:#344054;background:#EAECF0;border-radius:5px;padding:1px 6px;margin:1px 3px 1px 0;">✔ '+o.takenRows.join(',')+'행에 '+(o.full?'지정됨':o.taken+'개 지정')+'</span>':'')+(o.tags.length?o.tags.map(function(g){ return '<span style="display:inline-block;white-space:nowrap;font-size:11.5px;font-weight:800;color:'+g[1]+';background:'+g[2]+';border-radius:5px;padding:1px 6px;margin:1px 3px 1px 0;">'+E(g[0])+'</span>'; }).join(""):'<span style="color:#98A2B3;font-size:12px;">일반</span>')+'</div>'
