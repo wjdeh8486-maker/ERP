@@ -2108,6 +2108,7 @@ var QMS_GS_URL = "https://script.google.com/macros/s/AKfycbyGUt0yGmidzisFSPjwb2X
         <div class="nav-item nav-sub" data-view="insrep"><span class="qnav-i">🧾</span><span class="qnav-t"><b>검사 일보</b><small>수입·측정·출하 검사 입력 (최근 30일)</small></span></div>
         <div class="nav-item nav-sub" data-view="measurehist"><span class="qnav-i">📐</span><span class="qnav-t"><b>측정이력</b><small>측정보고서 이력</small></span></div>
         <div class="nav-item nav-sub" data-pk="coafill" onclick="if(typeof coaFillOpen_==='function') coaFillOpen_();"><span class="qnav-i">📄</span><span class="qnav-t"><b>성적서 작성</b><small>측정 데이터로 성적서 자동 작성</small></span></div>
+        <div class="nav-item nav-sub" data-pk="coafind" onclick="if(typeof coaFindOpen_==='function') coaFindOpen_();" title="종합제품관리 매크로(키워드 검색·다중 복사 / 엑셀→PDF)를 QMS에서"><span class="qnav-i">📂</span><span class="qnav-t"><b>성적서 찾기·PDF</b><small>폴더 검색 → 복사 · 엑셀 PDF 변환</small></span></div>
         <div class="nav-item nav-sub" data-view="measprog"><span class="qnav-i">📐</span><span class="qnav-t"><b>측정 자동 프로그램</b><small>도번별 구형·소형·대형 · 없으면 수동</small></span></div>
         <div class="nav-item nav-sub" data-view="qcprio"><span class="qnav-i">📝</span><span class="qnav-t"><b>검사 요청서</b><small>검사 요청·우선순위</small></span></div>
         <div class="nav-item nav-sub" data-view="waitinsp"><span class="qnav-i">⏳</span><span class="qnav-t"><b>검사대기현황</b><small>입고 후 검사 대기</small></span></div>
@@ -19718,6 +19719,267 @@ async function coaGenRun0_(ov){
   }catch(err){ fail("처리 실패: "+(err&&err.message||err)); }
 }
 
+/* ===== [추가] 📂 성적서 찾기·복사 + 엑셀→PDF (종합제품관리.xlsb 매크로 이식) =====
+   · Module13 키워드검색_다중복사: 검색 폴더(하위 폴더까지)에서 파일 이름 키워드 검색 → 골라서 붙여넣기 폴더로 복사
+     → 브라우저(Chrome·Edge) 폴더 연결로 NAS에서 바로 읽고 씀 (업로드 없음). 두 폴더 모두 한 번 연결하면 기억
+   · Module12 ConvertExcelFilesToPDF: 브라우저는 엑셀 모양 그대로 PDF를 못 만듦 → 이 PC의 'QMS PDF 도우미'(ntlqmspdf: 링크)가
+     이 PC 엑셀로 변환 (매크로와 같은 결과). 도우미는 PC마다 한 번 설치 (아래 ⬇ 설치 파일)
+   · 브라우저는 연결한 폴더의 실제 경로(Z:\… / \\Ntl\…)를 모름 → PDF 변환용으로 '실제 경로'를 한 번 적어 둠 (이 PC에 기억) */
+var __cfd={ src:null, dst:null, idx:null, idxRoot:null, res:[], sel:{}, abort:false, copied:[], busy:false };
+var CFD_PS1_B64="77u/IyBOVEwgUU1TIFBERiDrj4TsmrDrr7gg4oCUIOyXkeyFgCDtjIzsnbzsnYQg7J20IFBD7J2YIOyXkeyFgOuhnCBQREYg67OA7ZmYICjsooXtlansoJztkojqtIDrpqwueGxzYuydmCBDb252ZXJ0RXhjZWxGaWxlc1RvUERGX0Zhc3RTdGFibGUg7JmAIOqwmeydgCDrsKnsi50pDQojICDCtyBRTVMg7ZmU66m07JeQ7IScIG50bHFtc3BkZjog66eB7YGs66GcIOyLpO2WieuQqCAo7ISk7LmYIO2MjOydvOydtCBIS0NVIOyXkCDrk7HroZ0pDQojICDCtyBudGxxbXNwZGY6PGJhc2U2NHVybCBKU09OPiAgSlNPTiA9IHsgZmlsZXM6W+yghOyytOqyveuhnC4uLl0sIG91dDoiUERGIOyggOyepSDtj7TrjZQo67mE7Jqw66m0IOyXkeyFgOqzvCDqsJnsnYAg7Y+0642UKSIsIG9wZW46dHJ1ZS9mYWxzZSB9DQojICDCtyBudGxxbXNwZGY6cGljayAg4oaSIO2MjOydvCDshKDtg50g7LC9ICsg7KCA7J6lIO2PtOuNlCDshKDtg50g7LC9ICjrp6TtgazroZzsmYAg6rCZ7J2AIOuwqeyLnSkNCnBhcmFtKFtzdHJpbmddJFVyaSkNCg0KQWRkLVR5cGUgLUFzc2VtYmx5TmFtZSBTeXN0ZW0uV2luZG93cy5Gb3Jtcw0KJFRpdGxlID0gJ1FNUyBQREYg64+E7Jqw66+4Jw0KJExvZ0RpciA9IEpvaW4tUGF0aCAkZW52OkxPQ0FMQVBQREFUQSAnTlRMUU1TJw0KaWYgKC1ub3QgKFRlc3QtUGF0aCAkTG9nRGlyKSkgeyBOZXctSXRlbSAtSXRlbVR5cGUgRGlyZWN0b3J5IC1QYXRoICRMb2dEaXIgfCBPdXQtTnVsbCB9DQokTG9nID0gSm9pbi1QYXRoICRMb2dEaXIgJ3BkZi5sb2cnDQpmdW5jdGlvbiBXcml0ZS1Mb2coJHQpIHsgdHJ5IHsgQWRkLUNvbnRlbnQgLVBhdGggJExvZyAtVmFsdWUgKChHZXQtRGF0ZSAtRm9ybWF0ICd5eXl5LU1NLWRkIEhIOm1tOnNzJykgKyAnICAnICsgJHQpIC1FbmNvZGluZyBVVEY4IH0gY2F0Y2gge30gfQ0KDQojIOyIqOq5gCDssL3sl5DshJwg652E7Jq0IOuMgO2ZlOyDgeyekOqwgCDruIzrnbzsmrDsoIAg65Kk66GcIOyIqOyngCDslYrqsowg4oCUIOunqCDslZ4g67O07J207KeAIOyViuuKlCDssL3snYQg7KO87J247Jy866GcDQokT3duZXIgPSBOZXctT2JqZWN0IFN5c3RlbS5XaW5kb3dzLkZvcm1zLkZvcm0NCiRPd25lci5Ub3BNb3N0ID0gJHRydWU7ICRPd25lci5TaG93SW5UYXNrYmFyID0gJGZhbHNlOyAkT3duZXIuT3BhY2l0eSA9IDANCiRPd25lci5TdGFydFBvc2l0aW9uID0gJ0NlbnRlclNjcmVlbic7ICRPd25lci5TaXplID0gTmV3LU9iamVjdCBTeXN0ZW0uRHJhd2luZy5TaXplKDEsIDEpDQokT3duZXIuU2hvdygpOyAkT3duZXIuQWN0aXZhdGUoKQ0KJFF1aWV0ID0gW2Jvb2xdJGVudjpOVExRTVNfUERGX1FVSUVUICAgIyDsi5ztl5jsmqk6IOuplOyLnOyngCDssL0g7JeG7J20IOuhnOq3uOunjA0KZnVuY3Rpb24gU2hvdy1Nc2coJHRleHQsICRpY29uID0gJ0luZm9ybWF0aW9uJykgeyBXcml0ZS1Mb2cgKCdNU0cgJyArICgkdGV4dCAtcmVwbGFjZSAiYG4iLCAnIHwgJykpOyBpZiAoLW5vdCAkUXVpZXQpIHsgW1N5c3RlbS5XaW5kb3dzLkZvcm1zLk1lc3NhZ2VCb3hdOjpTaG93KCRPd25lciwgJHRleHQsICRUaXRsZSwgJ09LJywgJGljb24pIHwgT3V0LU51bGwgfSB9DQoNCiRFeGNlbEV4dCA9ICdeXC4oeGxzfHhsc3h8eGxzbXx4bHNiKSQnDQokZmlsZXMgPSBAKCk7ICRvdXREaXIgPSAnJzsgJG9wZW5BZnRlciA9ICR0cnVlOyAkcGlja01vZGUgPSAkdHJ1ZQ0KDQojIC0tLS0gMS4g66eB7YGsIOuCtOyaqSDsnb3quLAgLS0tLQ0KdHJ5IHsNCiAgJHAgPSBbc3RyaW5nXSRVcmkNCiAgJHAgPSAkcCAtcmVwbGFjZSAnXm50bHFtc3BkZjooLy8pPycsICcnDQogICRwID0gJHAuVHJpbSgpLlRyaW1FbmQoJy8nKQ0KICBpZiAoJHAgLWFuZCAkcCAtbmUgJ3BpY2snKSB7DQogICAgJGIgPSAkcC5SZXBsYWNlKCctJywgJysnKS5SZXBsYWNlKCdfJywgJy8nKQ0KICAgIHN3aXRjaCAoJGIuTGVuZ3RoICUgNCkgeyAyIHsgJGIgKz0gJz09JyB9IDMgeyAkYiArPSAnPScgfSB9DQogICAgJGpzb24gPSBbU3lzdGVtLlRleHQuRW5jb2RpbmddOjpVVEY4LkdldFN0cmluZyhbQ29udmVydF06OkZyb21CYXNlNjRTdHJpbmcoJGIpKQ0KICAgICRvID0gJGpzb24gfCBDb252ZXJ0RnJvbS1Kc29uDQogICAgaWYgKCRvLmZpbGVzKSB7ICRmaWxlcyA9IEAoJG8uZmlsZXMgfCBGb3JFYWNoLU9iamVjdCB7IFtzdHJpbmddJF8gfSk7ICRwaWNrTW9kZSA9ICRmYWxzZSB9DQogICAgaWYgKCRvLm91dCkgeyAkb3V0RGlyID0gW3N0cmluZ10kby5vdXQgfQ0KICAgIGlmICgkbnVsbCAtbmUgJG8ub3BlbikgeyAkb3BlbkFmdGVyID0gW2Jvb2xdJG8ub3BlbiB9DQogIH0NCn0gY2F0Y2ggew0KICBXcml0ZS1Mb2cgKCfrp4Htgawg7ZW07ISdIOyLpO2MqDogJyArICRfLkV4Y2VwdGlvbi5NZXNzYWdlKQ0KICBTaG93LU1zZyAoJ1FNU+yXkOyEnCDrsJvsnYAg64K07Jqp7J2EIOydveyngCDrqrvtlojsirXri4jri6QuJyArICJgbiIgKyAkXy5FeGNlcHRpb24uTWVzc2FnZSkgJ0Vycm9yJw0KICAkT3duZXIuQ2xvc2UoKTsgZXhpdCAxDQp9DQoNCiMgLS0tLSAyLiDsp4HsoJEg6rOg66W06riwICjrp6TtgazroZzsmYAg6rCZ7J2AIOuwqeyLnSkgLS0tLQ0KaWYgKCRwaWNrTW9kZSkgew0KICAkZmQgPSBOZXctT2JqZWN0IFN5c3RlbS5XaW5kb3dzLkZvcm1zLk9wZW5GaWxlRGlhbG9nDQogICRmZC5UaXRsZSA9ICdQREbroZwg67OA7ZmY7ZWgIOyXkeyFgCDtjIzsnbwg7ISg7YOdJw0KICAkZmQuRmlsdGVyID0gJ0V4Y2VsIO2MjOydvCAoKi54bHN4OyoueGxzbTsqLnhsczsqLnhsc2IpfCoueGxzeDsqLnhsc207Ki54bHM7Ki54bHNiJw0KICAkZmQuTXVsdGlzZWxlY3QgPSAkdHJ1ZQ0KICBpZiAoJGZkLlNob3dEaWFsb2coJE93bmVyKSAtbmUgJ09LJykgeyAkT3duZXIuQ2xvc2UoKTsgZXhpdCAwIH0NCiAgJGZpbGVzID0gQCgkZmQuRmlsZU5hbWVzKQ0KICAkZmIgPSBOZXctT2JqZWN0IFN5c3RlbS5XaW5kb3dzLkZvcm1zLkZvbGRlckJyb3dzZXJEaWFsb2cNCiAgJGZiLkRlc2NyaXB0aW9uID0gJ1BERiDsoIDsnqXtlaAg7Y+0642UIOyEoO2DnScNCiAgJGZiLlNlbGVjdGVkUGF0aCA9IFtTeXN0ZW0uSU8uUGF0aF06OkdldERpcmVjdG9yeU5hbWUoJGZpbGVzWzBdKQ0KICBpZiAoJGZiLlNob3dEaWFsb2coJE93bmVyKSAtbmUgJ09LJykgeyAkT3duZXIuQ2xvc2UoKTsgZXhpdCAwIH0NCiAgJG91dERpciA9ICRmYi5TZWxlY3RlZFBhdGgNCn0NCg0KIyAtLS0tIDMuIO2ZleyduCAo7JeR7IWAIO2MjOydvOunjCDCtyDsnojripQg7YyM7J2866eMKSAtLS0tDQokb2sgPSBAKCk7ICRza2lwcGVkID0gQCgpDQpmb3JlYWNoICgkZiBpbiAkZmlsZXMpIHsNCiAgJGV4dCA9IFtTeXN0ZW0uSU8uUGF0aF06OkdldEV4dGVuc2lvbigkZikNCiAgaWYgKCRleHQgLW5vdG1hdGNoICRFeGNlbEV4dCkgeyAkc2tpcHBlZCArPSAoJGYgKyAnICAo7JeR7IWAIO2MjOydvCDslYTri5gpJyk7IGNvbnRpbnVlIH0NCiAgaWYgKC1ub3QgKFRlc3QtUGF0aCAtTGl0ZXJhbFBhdGggJGYgLVBhdGhUeXBlIExlYWYpKSB7ICRza2lwcGVkICs9ICgkZiArICcgICjtjIzsnbwg7JeG7J2MKScpOyBjb250aW51ZSB9DQogICRvayArPSAkZg0KfQ0KaWYgKCRvdXREaXIgLWFuZCAtbm90IChUZXN0LVBhdGggLUxpdGVyYWxQYXRoICRvdXREaXIgLVBhdGhUeXBlIENvbnRhaW5lcikpIHsNCiAgU2hvdy1Nc2cgKCdQREYg7KCA7J6lIO2PtOuNlOulvCDssL7sp4Ag66q77ZaI7Iq164uI64ukOicgKyAiYG4iICsgJG91dERpciArICJgbmBuUU1T7JeQIOyggeydgCDsi6TsoJwg6rK966Gc6rCAIOunnuuKlOyngCDtmZXsnbjtlZjshLjsmpQuIikgJ0Vycm9yJw0KICAkT3duZXIuQ2xvc2UoKTsgZXhpdCAxDQp9DQppZiAoJG9rLkNvdW50IC1lcSAwKSB7DQogIFNob3ctTXNnICgn67OA7ZmY7ZWgIOyXkeyFgCDtjIzsnbzsnbQg7JeG7Iq164uI64ukLicgKyAkKGlmICgkc2tpcHBlZC5Db3VudCkgeyAiYG5gbiIgKyAoJHNraXBwZWQgLWpvaW4gImBuIikgfSBlbHNlIHsgJycgfSkpICdXYXJuaW5nJw0KICAkT3duZXIuQ2xvc2UoKTsgZXhpdCAxDQp9DQoNCiMgLS0tLSA0LiDsp4Ttlokg7LC9IC0tLS0NCiRwZiA9IE5ldy1PYmplY3QgU3lzdGVtLldpbmRvd3MuRm9ybXMuRm9ybQ0KJHBmLlRleHQgPSAkVGl0bGU7ICRwZi5Ub3BNb3N0ID0gJHRydWU7ICRwZi5Gb3JtQm9yZGVyU3R5bGUgPSAnRml4ZWREaWFsb2cnOyAkcGYuTWF4aW1pemVCb3ggPSAkZmFsc2U7ICRwZi5NaW5pbWl6ZUJveCA9ICRmYWxzZQ0KJHBmLlN0YXJ0UG9zaXRpb24gPSAnQ2VudGVyU2NyZWVuJzsgJHBmLlNpemUgPSBOZXctT2JqZWN0IFN5c3RlbS5EcmF3aW5nLlNpemUoNDYwLCAxMzApDQokbGIgPSBOZXctT2JqZWN0IFN5c3RlbS5XaW5kb3dzLkZvcm1zLkxhYmVsDQokbGIuQXV0b1NpemUgPSAkZmFsc2U7ICRsYi5TaXplID0gTmV3LU9iamVjdCBTeXN0ZW0uRHJhd2luZy5TaXplKDQyMCwgNjApOyAkbGIuTG9jYXRpb24gPSBOZXctT2JqZWN0IFN5c3RlbS5EcmF3aW5nLlBvaW50KDE0LCAxNCkNCiRsYi5Gb250ID0gTmV3LU9iamVjdCBTeXN0ZW0uRHJhd2luZy5Gb250KCdNYWxndW4gR290aGljJywgMTApDQokcGYuQ29udHJvbHMuQWRkKCRsYik7ICRwZi5TaG93KCkNCmZ1bmN0aW9uIFNldC1Qcm9nKCR0KSB7ICRsYi5UZXh0ID0gJHQ7IFtTeXN0ZW0uV2luZG93cy5Gb3Jtcy5BcHBsaWNhdGlvbl06OkRvRXZlbnRzKCkgfQ0KDQojIC0tLS0gNS4g7JeR7IWA66GcIOuzgO2ZmCAo7JuQ67O4IOq3uOuMgOuhnCDCtyDsnb3quLAg7KCE7JqpIMK3IOyZuOu2gCDrp4Htgawg6rCx7IugIOyViCDtlaggwrcg66ek7YGs66GcIOyLpO2WiSDslYgg7ZWoKSAtLS0tDQokZG9uZSA9IEAoKTsgJGZhaWwgPSBAKCk7ICR4bCA9ICRudWxsDQp0cnkgew0KICBTZXQtUHJvZyAn7JeR7IWAIOyLnOyekSDspJHigKYnDQogICR4bCA9IE5ldy1PYmplY3QgLUNvbU9iamVjdCBFeGNlbC5BcHBsaWNhdGlvbg0KICAkeGwuVmlzaWJsZSA9ICRmYWxzZTsgJHhsLkRpc3BsYXlBbGVydHMgPSAkZmFsc2U7ICR4bC5TY3JlZW5VcGRhdGluZyA9ICRmYWxzZTsgJHhsLkVuYWJsZUV2ZW50cyA9ICRmYWxzZQ0KICB0cnkgeyAkeGwuQXV0b21hdGlvblNlY3VyaXR5ID0gMyB9IGNhdGNoIHt9ICAgIyBtc29BdXRvbWF0aW9uU2VjdXJpdHlGb3JjZURpc2FibGUNCiAgJG1pc3NpbmcgPSBbVHlwZV06Ok1pc3NpbmcNCiAgJGkgPSAwDQogIGZvcmVhY2ggKCRmIGluICRvaykgew0KICAgICRpKysNCiAgICAkbmFtZSA9IFtTeXN0ZW0uSU8uUGF0aF06OkdldEZpbGVOYW1lKCRmKQ0KICAgIFNldC1Qcm9nICgiWyRpLyQoJG9rLkNvdW50KV0gIiArICRuYW1lKQ0KICAgICR3YiA9ICRudWxsDQogICAgdHJ5IHsNCiAgICAgICRkaXIgPSBpZiAoJG91dERpcikgeyAkb3V0RGlyIH0gZWxzZSB7IFtTeXN0ZW0uSU8uUGF0aF06OkdldERpcmVjdG9yeU5hbWUoJGYpIH0NCiAgICAgICRiYXNlID0gW1N5c3RlbS5JTy5QYXRoXTo6R2V0RmlsZU5hbWVXaXRob3V0RXh0ZW5zaW9uKCRmKQ0KICAgICAgJHBkZiA9IEpvaW4tUGF0aCAkZGlyICgkYmFzZSArICcucGRmJyk7ICRuID0gMQ0KICAgICAgd2hpbGUgKFRlc3QtUGF0aCAtTGl0ZXJhbFBhdGggJHBkZikgeyAkcGRmID0gSm9pbi1QYXRoICRkaXIgKCRiYXNlICsgJygnICsgJG4gKyAnKS5wZGYnKTsgJG4rKyB9DQogICAgICAkd2IgPSAkeGwuV29ya2Jvb2tzLk9wZW4oJGYsIDAsICR0cnVlKSAgICAgICAgICAjIFVwZGF0ZUxpbmtzOj0wLCBSZWFkT25seTo9VHJ1ZQ0KICAgICAgIyBUeXBlPVBERiwgUXVhbGl0eT1TdGFuZGFyZCwgSW5jbHVkZURvY1Byb3BlcnRpZXMsIElnbm9yZVByaW50QXJlYXM6PUZhbHNlICjsnbjsh4Qg7JiB7JetIOq3uOuMgOuhnCkNCiAgICAgICR3Yi5FeHBvcnRBc0ZpeGVkRm9ybWF0KDAsICRwZGYsIDAsICR0cnVlLCAkZmFsc2UsICRtaXNzaW5nLCAkbWlzc2luZywgJGZhbHNlKQ0KICAgICAgJGRvbmUgKz0gJHBkZg0KICAgICAgV3JpdGUtTG9nICgnT0sgICcgKyAkZiArICcgIC0+ICAnICsgJHBkZikNCiAgICB9IGNhdGNoIHsNCiAgICAgICRmYWlsICs9ICgkbmFtZSArICcgICgnICsgJF8uRXhjZXB0aW9uLk1lc3NhZ2UgKyAnKScpDQogICAgICBXcml0ZS1Mb2cgKCdFUlIgJyArICRmICsgJyAgJyArICRfLkV4Y2VwdGlvbi5NZXNzYWdlKQ0KICAgIH0gZmluYWxseSB7DQogICAgICBpZiAoJHdiKSB7IHRyeSB7ICR3Yi5DbG9zZSgkZmFsc2UpIH0gY2F0Y2gge307IFt2b2lkXVtTeXN0ZW0uUnVudGltZS5JbnRlcm9wU2VydmljZXMuTWFyc2hhbF06OlJlbGVhc2VDb21PYmplY3QoJHdiKSB9DQogICAgfQ0KICB9DQp9IGNhdGNoIHsNCiAgJGZhaWwgKz0gKCfsl5HshYDsnYQg7Iuc7J6R7ZWY7KeAIOuqu+2WiOyKteuLiOuLpDogJyArICRfLkV4Y2VwdGlvbi5NZXNzYWdlKQ0KICBXcml0ZS1Mb2cgKCfsl5HshYAg7Iuc7J6RIOyLpO2MqDogJyArICRfLkV4Y2VwdGlvbi5NZXNzYWdlKQ0KfSBmaW5hbGx5IHsNCiAgaWYgKCR4bCkgeyB0cnkgeyAkeGwuUXVpdCgpIH0gY2F0Y2gge307IFt2b2lkXVtTeXN0ZW0uUnVudGltZS5JbnRlcm9wU2VydmljZXMuTWFyc2hhbF06OlJlbGVhc2VDb21PYmplY3QoJHhsKSB9DQogIFtHQ106OkNvbGxlY3QoKTsgW0dDXTo6V2FpdEZvclBlbmRpbmdGaW5hbGl6ZXJzKCkNCiAgJHBmLkNsb3NlKCkNCn0NCg0KIyAtLS0tIDYuIOqysOqzvCAtLS0tDQppZiAoJG9wZW5BZnRlcikgeyBmb3JlYWNoICgkcCBpbiAkZG9uZSkgeyB0cnkgeyBTdGFydC1Qcm9jZXNzIC1GaWxlUGF0aCAkcCB9IGNhdGNoIHt9IH0gfQ0KJG1zZyA9ICdQREYg67OA7ZmYIOyZhOujjDogJyArICRkb25lLkNvdW50ICsgJ+qwnCcNCmlmICgkZG9uZS5Db3VudCkgeyAkbXNnICs9ICJgbuyggOyepSDsnITsuZg6ICIgKyBbU3lzdGVtLklPLlBhdGhdOjpHZXREaXJlY3RvcnlOYW1lKCRkb25lWzBdKSB9DQppZiAoJGZhaWwuQ291bnQpIHsgJG1zZyArPSAiYG5gbuyLpO2MqCAiICsgJGZhaWwuQ291bnQgKyAn6rCcOicgKyAiYG4iICsgKCRmYWlsIC1qb2luICJgbiIpIH0NCmlmICgkc2tpcHBlZC5Db3VudCkgeyAkbXNnICs9ICJgbmBu6rG064SI65yAICIgKyAkc2tpcHBlZC5Db3VudCArICfqsJw6JyArICJgbiIgKyAoJHNraXBwZWQgLWpvaW4gImBuIikgfQ0KU2hvdy1Nc2cgJG1zZyAkKGlmICgkZmFpbC5Db3VudCkgeyAnV2FybmluZycgfSBlbHNlIHsgJ0luZm9ybWF0aW9uJyB9KQ0KJE93bmVyLkNsb3NlKCkNCg==";
+var CFD_EXT_X=/\.(xlsx|xlsm|xls|xlsb)$/i, CFD_EXT_P=/\.pdf$/i;
+function cfdE_(t){ return String(t==null?"":t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+function cfdLs_(k, v){ try{ if(arguments.length>1){ localStorage.setItem(k, v); return v; } return localStorage.getItem(k)||""; }catch(_){ return ""; } }
+function cfdPerm_(h, mode){ if(!h) return Promise.resolve(false);
+  var o={ mode:mode||"read" }, q=h.queryPermission?h.queryPermission(o):Promise.resolve("granted");
+  return Promise.resolve(q).then(function(p){ if(p==="granted") return true; return h.requestPermission?Promise.resolve(h.requestPermission(o)).then(function(p2){ return p2==="granted"; }):false; }).catch(function(){ return false; }); }
+function cfdPick_(which){
+  if(!window.showDirectoryPicker){ alert("이 브라우저는 폴더 연결을 지원하지 않습니다. PC의 Chrome 또는 Edge를 사용하세요."); return Promise.resolve(null); }
+  var mode=which==="dst"?"readwrite":"read";
+  var pk=window.showDirectoryPicker({ id:which==="dst"?"qmscfddst":"qmscfdsrc", mode:mode });   // 클릭 직후 바로 호출
+  return pk.then(function(h){ __cfd[which]=h; if(which==="src"){ __cfd.idx=null; __cfd.idxRoot=null; }
+    try{ if(typeof idbSet==="function") idbSet(which==="dst"?"coaFindDst":"coaFindSrc", h); }catch(_){} return h; }).catch(function(){ return null; });
+}
+function cfdLoadDirs_(){ if(typeof idbGet!=="function") return Promise.resolve();
+  return Promise.all([idbGet("coaFindSrc").catch(function(){ return null; }), idbGet("coaFindDst").catch(function(){ return null; })])
+    .then(function(r){ if(r[0] && !__cfd.src) __cfd.src=r[0]; if(r[1] && !__cfd.dst) __cfd.dst=r[1]; }).catch(function(){}); }
+// 실제 경로 끝 폴더 이름이 연결한 폴더 이름과 같은지 (틀린 경로로 PDF 변환하는 실수 방지)
+function cfdPathOk_(path, h){ var p=String(path||"").trim().replace(/[\\\/]+$/,""); if(!p || !h) return null; var last=p.split(/[\\\/]/).pop(); return last.toLowerCase()===String(h.name||"").toLowerCase(); }
+function cfdJoin_(base, rel){ return String(base||"").trim().replace(/[\\\/]+$/,"")+"\\"+String(rel||"").replace(/\//g,"\\"); }
+
+// 검색 폴더 전체 파일 목록 (한 번 읽어 두고 키워드만 바꿔 검색 · 🔄 다시 읽기로 갱신)
+async function cfdIndex_(root, prog){
+  var acc=[], dirs=0, last=0;
+  var walk=async function(dir, path, depth){
+    if(__cfd.abort) throw new Error("__abort");
+    if(depth>12) return; dirs++;
+    var ents=[]; try{ for await (const e of dir.values()) ents.push(e); }catch(_){ return; }
+    for(const e of ents){
+      if(e.kind==="file"){ if(/^~\$/.test(e.name) || !(CFD_EXT_X.test(e.name) || CFD_EXT_P.test(e.name))) continue;
+        acc.push({ h:e, name:e.name, dir:path, rel:(path?path+"\\":"")+e.name }); }
+    }
+    if(Date.now()-last>250){ last=Date.now(); prog(dirs, acc.length, path); await new Promise(function(r){ setTimeout(r, 0); }); }
+    for(const e of ents){ if(e.kind==="directory") await walk(e, (path?path+"\\":"")+e.name, depth+1); }
+  };
+  await walk(root, "", 0);
+  return acc;
+}
+// 키워드: 띄어쓰기 = 모두 포함 · 쉼표 = 하나라도 (대소문자·하이픈 무시하지 않음 — 매크로와 같이 '포함' 검색)
+function cfdMatch_(text, q){ var t=String(text||"").toLowerCase();
+  return String(q||"").split(/[,，]/).map(function(g){ return g.trim().toLowerCase().split(/\s+/).filter(Boolean); }).filter(function(g){ return g.length; })
+    .some(function(g){ return g.every(function(w){ return t.indexOf(w)>=0; }); }); }
+function cfdFmtSize_(n){ return n>=1048576?(n/1048576).toFixed(1)+"MB":Math.max(1, Math.round(n/1024))+"KB"; }
+function cfdFmtDate_(ms){ var d=new Date(ms); var p=function(x){ return (x<10?"0":"")+x; }; return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes()); }
+
+function coaFindOpen_(){
+  var old=document.getElementById("coafind-ov"); if(old) old.remove();
+  var ov=document.createElement("div"); ov.id="coafind-ov"; ov.style.cssText="position:fixed;inset:0;z-index:100070;background:rgba(16,24,40,.5);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:30px 12px;";
+  var inp="padding:8px 10px;border:1px solid #D0D5DD;border-radius:8px;font-size:13.5px;box-sizing:border-box;";
+  var btn=function(bg){ return "background:"+bg+";color:#fff;border:0;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer;white-space:nowrap;"; };
+  var lite="border:1px solid #D0D5DD;background:#fff;border-radius:8px;padding:7px 12px;font-weight:600;cursor:pointer;white-space:nowrap;";
+  var card="background:#F7FAFF;border:1px solid #E1E8F0;border-radius:12px;padding:14px 16px;margin-bottom:12px;";
+  ov.innerHTML='<div style="background:#fff;border-radius:14px;width:min(980px,100%);box-shadow:0 12px 40px rgba(0,0,0,.25);padding:20px 22px;font-size:13.5px;color:#1F2A44;box-sizing:border-box;">'
+    +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><b style="font-size:17px;">📂 성적서 찾기 · 복사 · PDF</b><span style="display:flex;gap:6px;"><button type="button" data-x="help" style="border:1px solid #C7D7FE;background:#EEF4FF;color:#1D4ED8;border-radius:8px;padding:6px 12px;cursor:pointer;font-weight:700;">❓ 사용방법</button><button type="button" data-x="close" style="border:0;background:#F2F4F7;border-radius:8px;padding:6px 12px;cursor:pointer;">닫기 ✕</button></span></div>'
+    +'<div style="'+card+'">'
+    +  '<div style="font-weight:800;margin-bottom:8px;">① 검색 — 폴더(하위 폴더까지)에서 파일 이름으로 찾기</div>'
+    +  '<div style="display:grid;grid-template-columns:96px 1fr;gap:8px 10px;align-items:center;">'
+    +    '<b>검색 폴더</b><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><span id="cfd-src" style="font-weight:700;">연결 안 됨</span><button type="button" data-x="src" style="'+btn("#0B5CAB")+'">📁 검색 폴더 연결</button><span id="cfd-idx" style="font-size:12px;color:#667085;"></span></div>'
+    +    '<b>키워드</b><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><input id="cfd-q" placeholder="예: M200-005-050  /  10768 366  (띄어쓰기=모두 포함, 쉼표=하나라도)" style="'+inp+'flex:1;min-width:260px;"><button type="button" data-x="find" style="'+btn("#C0392B")+'">🔎 검색</button><button type="button" data-x="reidx" style="'+lite+'" title="폴더에 새로 생긴 파일까지 다시 읽기">🔄 다시 읽기</button></div>'
+    +    '<b>파일 종류</b><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;"><label><input type="checkbox" id="cfd-tx" checked> 엑셀</label><label><input type="checkbox" id="cfd-tp"> PDF</label><label title="폴더 이름(도번 폴더 등)에 키워드가 있어도 찾기"><input type="checkbox" id="cfd-td"> 폴더 이름도 검색</label></div>'
+    +  '</div>'
+    +  '<div id="cfd-res" style="margin-top:12px;"></div>'
+    +'</div>'
+    +'<div style="'+card+'">'
+    +  '<div style="font-weight:800;margin-bottom:8px;">② 붙여넣기 · PDF</div>'
+    +  '<div style="display:grid;grid-template-columns:96px 1fr;gap:8px 10px;align-items:center;">'
+    +    '<b>붙여넣기 폴더</b><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><span id="cfd-dst" style="font-weight:700;">연결 안 됨</span><button type="button" data-x="dst" style="'+btn("#0B5CAB")+'">📁 붙여넣기 폴더 선택</button></div>'
+    +    '<b>PDF 옵션</b><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;"><label><input type="checkbox" id="cfd-open" checked> 변환 후 PDF 열기</label><span style="font-size:12px;color:#667085;">PDF는 엑셀 파일과 같은 폴더에 저장 (같은 이름이 있으면 (1)(2)… 붙임)</span></div>'
+    +  '</div>'
+    +  '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">'
+    +    '<button type="button" data-x="copy" style="'+btn("#1D6F42")+'">📋 선택 파일 복사</button>'
+    +    '<button type="button" data-x="copypdf" style="'+btn("#5B3EAE")+'">📋 복사 + 📄 PDF 변환</button>'
+    +    '<button type="button" data-x="pdfsel" style="'+lite+'" title="복사하지 않고, 검색 폴더에 있는 원본 옆에 PDF 저장">📄 선택 파일 그대로 PDF</button>'
+    +    '<button type="button" data-x="pdfpick" style="'+lite+'" title="엑셀 매크로처럼 파일 선택 창 → 저장 폴더 선택 창">📄 엑셀 파일 골라 PDF</button>'
+    +  '</div>'
+    +  '<div id="cfd-out" style="margin-top:12px;"></div>'
+    +'</div>'
+    +'<details id="cfd-set" style="border-top:1px solid #EAECF0;padding-top:10px;"><summary style="cursor:pointer;font-weight:700;color:#475467;">⚙ PDF 도우미 설치 · 폴더 실제 경로 (PDF 변환에 필요 — 처음 한 번)</summary>'
+    +  '<div style="color:#475467;line-height:1.7;margin:8px 0 10px;font-size:12.5px;">'
+    +    '· 브라우저는 엑셀을 원본 모양 그대로 PDF로 못 만들어, <b>이 PC의 엑셀</b>로 변환하는 작은 도우미를 씁니다 (종합제품관리 매크로와 같은 결과).<br>'
+    +    '· <b>PC마다 한 번</b>: 아래 설치 파일을 받아 실행 → 처음 PDF 버튼을 누르면 브라우저가 "QMS PDF 도우미 열기?"를 물음 → <b>항상 허용</b> 체크 후 열기.<br>'
+    +    '· 브라우저는 연결한 폴더의 실제 위치를 모르므로, 아래에 <b>실제 경로</b>를 한 번 적어 두세요 (탐색기 주소창 복사 → 붙여넣기). 이 PC에 기억됩니다.'
+    +  '</div>'
+    +  '<div style="display:grid;grid-template-columns:150px 1fr;gap:8px 10px;align-items:center;">'
+    +    '<b>검색 폴더 실제 경로</b><div><input id="cfd-srcpath" placeholder="예: Z:\\3. 업체별성적서" style="'+inp+'width:100%;"><div id="cfd-srcchk" style="font-size:12px;margin-top:2px;"></div></div>'
+    +    '<b>붙여넣기 폴더 실제 경로</b><div><input id="cfd-dstpath" placeholder="예: Z:\\6. 고객송부자료\\2026-12" style="'+inp+'width:100%;"><div id="cfd-dstchk" style="font-size:12px;margin-top:2px;"></div></div>'
+    +  '</div>'
+    +  '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;"><button type="button" data-x="helper" style="'+btn("#1F2A44")+'">⬇ PDF 도우미 설치 파일 받기</button><span style="font-size:12px;color:#667085;align-self:center;">받은 QMS_PDF도우미_설치.bat 실행 (관리자 권한 필요 없음 · 이 사용자에게만 설치)</span></div>'
+    +'</details></div>';
+  document.body.appendChild(ov);
+  var $=function(s){ return ov.querySelector(s); };
+  $("#cfd-srcpath").value=cfdLs_("cfdSrcPath"); $("#cfd-dstpath").value=cfdLs_("cfdDstPath");
+  if(cfdLs_("cfdHelperSeen")!=="1") $("#cfd-set").open=true;
+  var labels=function(){
+    $("#cfd-src").textContent=__cfd.src?("📁 "+__cfd.src.name):"연결 안 됨";
+    $("#cfd-dst").textContent=__cfd.dst?("📁 "+__cfd.dst.name):"연결 안 됨";
+    $("#cfd-idx").textContent=__cfd.idx?("파일 "+__cfd.idx.length.toLocaleString()+"개 읽어 둠"):"";
+    [["src","#cfd-srcpath","#cfd-srcchk"],["dst","#cfd-dstpath","#cfd-dstchk"]].forEach(function(x){
+      var ok=cfdPathOk_($(x[1]).value, __cfd[x[0]]), el=$(x[2]);
+      el.innerHTML=ok===null?"":(ok?'<span style="color:#027A48;">✔ 연결한 폴더('+cfdE_(__cfd[x[0]].name)+')와 이름이 맞습니다</span>':'<span style="color:#B42318;">⚠ 경로 끝 폴더 이름이 연결한 폴더('+cfdE_(__cfd[x[0]].name)+')와 다릅니다 — 확인하세요</span>'); });
+  };
+  cfdLoadDirs_().then(labels);
+  ["#cfd-srcpath","#cfd-dstpath"].forEach(function(s){ $(s).addEventListener("input", function(){ cfdLs_(s==="#cfd-srcpath"?"cfdSrcPath":"cfdDstPath", $(s).value.trim()); labels(); }); });
+  $("#cfd-q").addEventListener("keydown", function(e){ if(e.key==="Enter"){ e.preventDefault(); cfdFind_(ov, false); } });
+  ov.addEventListener("click", function(e){
+    if(e.target===ov){ if(!__cfd.busy) ov.remove(); return; }
+    var b=e.target.closest("[data-x]"); if(!b) return; var x=b.getAttribute("data-x");
+    if(x==="close"){ __cfd.abort=true; ov.remove(); }
+    else if(x==="src") cfdPick_("src").then(labels);
+    else if(x==="dst") cfdPick_("dst").then(labels);
+    else if(x==="find") cfdFind_(ov, false);
+    else if(x==="reidx") cfdFind_(ov, true);
+    else if(x==="abort") __cfd.abort=true;
+    else if(x==="copy") cfdCopy_(ov, false);
+    else if(x==="copypdf") cfdCopy_(ov, true);
+    else if(x==="pdfsel") cfdPdfSel_(ov);
+    else if(x==="pdfpick") cfdPdfLaunch_(null);
+    else if(x==="helper"){ cfdHelperDl_(); cfdLs_("cfdHelperSeen", "1"); }
+    else if(x==="help") cfdHelpOpen_();
+    else if(x==="all"||x==="none"){ __cfd.res.forEach(function(r, i){ if(i<500) __cfd.sel[r.rel]=(x==="all"); }); ov.querySelectorAll("[data-ck]").forEach(function(c){ c.checked=(x==="all"); }); cfdSelCnt_(ov); }
+  });
+  ov.addEventListener("change", function(e){ var c=e.target.closest("[data-ck]"); if(c){ var r=__cfd.res[+c.getAttribute("data-ck")]; if(r) __cfd.sel[r.rel]=c.checked; cfdSelCnt_(ov); }
+    else if(e.target.id==="cfd-tx"||e.target.id==="cfd-tp"||e.target.id==="cfd-td"){ if(__cfd.idx && $("#cfd-q").value.trim()) cfdFind_(ov, false); } });
+  setTimeout(function(){ $("#cfd-q").focus(); }, 50);
+  if(cfdLs_("cfdHelpSeen")!=="1") setTimeout(cfdHelpOpen_, 150);
+}
+// [추가] ❓ 사용방법 팝업 (처음 한 번 자동 · 이후 머리줄 버튼)
+function cfdHelpOpen_(){
+  var old=document.getElementById("cfdhelp-ov"); if(old) old.remove();
+  var ov=document.createElement("div"); ov.id="cfdhelp-ov"; ov.style.cssText="position:fixed;inset:0;z-index:100080;background:rgba(16,24,40,.55);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:30px 12px;";
+  var step=function(n, title, body){ return '<div style="display:flex;gap:12px;margin-bottom:14px;"><div style="flex:0 0 28px;height:28px;border-radius:50%;background:#2B5BB5;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;">'+n+'</div><div style="flex:1;"><div style="font-weight:800;margin-bottom:3px;">'+title+'</div><div style="color:#475467;line-height:1.65;font-size:13px;">'+body+'</div></div></div>'; };
+  ov.innerHTML='<div style="background:#fff;border-radius:16px;width:min(640px,100%);box-shadow:0 20px 50px rgba(0,0,0,.35);overflow:hidden;box-sizing:border-box;">'
+    +'<div style="background:linear-gradient(135deg,#1F2A44,#2B5BB5);color:#fff;padding:16px 20px;"><div style="font-size:12px;opacity:.85;letter-spacing:1px;">❓ 사용방법</div><div style="font-size:19px;font-weight:800;margin-top:4px;">📂 성적서 찾기 · 복사 · PDF</div><div style="font-size:12.5px;margin-top:4px;color:#CFE0FF;">종합제품관리 엑셀의 "키워드 검색·다중 복사"와 "엑셀→PDF" 매크로를 QMS에서</div></div>'
+    +'<div style="padding:18px 20px 4px;font-size:13.5px;color:#1F2A44;">'
+    +step(1, "검색 폴더 연결 (처음 한 번)", '<b>📁 검색 폴더 연결</b> → 성적서가 모여 있는 폴더 선택 (예: Z:\\3. 업체별성적서). 다음부터는 기억합니다.<br>처음 검색할 때 하위 폴더까지 한 번 읽어 둡니다 (NAS는 조금 걸림 · <b>중지</b> 가능). 새로 생긴 파일은 <b>🔄 다시 읽기</b>.')
+    +step(2, "키워드로 검색", '파일 이름에 들어간 도번·S/N·고객명을 입력 → <b>🔎 검색</b> (Enter).<br>· 띄어쓰기 = 모두 포함: <code>M200-005-050 366</code><br>· 쉼표 = 하나라도 포함: <code>10768-366, 10768-367</code><br>· 기본은 엑셀만 · 필요하면 <b>PDF</b>, <b>폴더 이름도 검색</b> 체크.')
+    +step(3, "파일 체크 → 붙여넣기 폴더로 복사", '결과에서 체크 (<b>모두 선택</b> 가능) → <b>📁 붙여넣기 폴더 선택</b> → <b>📋 선택 파일 복사</b>.<br>같은 이름이 이미 있으면 물어봅니다: [확인] 덮어쓰기 / [취소] 이름 뒤에 (1)(2) 붙여 따로 저장.')
+    +step(4, "PDF로 변환", '<b>📋 복사 + 📄 PDF 변환</b>: 복사한 엑셀을 PDF로 (같은 폴더에 저장).<br><b>📄 선택 파일 그대로 PDF</b>: 복사 없이 원본 옆에 PDF.<br><b>📄 엑셀 파일 골라 PDF</b>: 매크로처럼 파일 선택 창 → 저장 폴더 선택 창.<br>이 PC 엑셀이 원본 모양 그대로 변환하고, 끝나면 결과 창이 뜹니다. <b>변환 후 PDF 열기</b> 체크 시 자동으로 엽니다.')
+    +step(5, "PDF 처음 쓰는 PC는 준비 두 가지", '① 아래 <b>⚙</b> → <b>⬇ PDF 도우미 설치 파일 받기</b> → 받은 <b>QMS_PDF도우미_설치.bat</b> 실행 (관리자 권한 불필요).<br>② 첫 PDF 버튼에서 브라우저가 "열기?"를 물으면 <b>항상 허용</b> 체크 후 열기.<br>③ ⚙에 <b>폴더 실제 경로</b>를 적기 — 탐색기 주소창 복사 → 붙여넣기 (✔ 표시되면 OK).')
+    +'<div style="background:#FFFAEB;border:1px solid #FEDF89;border-radius:10px;padding:10px 12px;margin:2px 0 14px;font-size:12.5px;color:#93370D;line-height:1.6;">⚠ PC의 <b>Chrome·Edge</b>에서만 됩니다 (폴더 연결 기능). PDF 버튼을 눌러도 반응이 없으면 도우미가 설치되지 않은 PC입니다 → ⑤-①.</div>'
+    +'</div>'
+    +'<div style="display:flex;justify-content:flex-end;padding:0 20px 18px;"><button type="button" data-x="ok" style="background:#1F2A44;color:#fff;border:0;border-radius:9px;padding:10px 22px;font-weight:700;cursor:pointer;">확인</button></div></div>';
+  var close=function(){ cfdLs_("cfdHelpSeen", "1"); ov.remove(); };
+  ov.addEventListener("click", function(e){ var x=e.target.closest("[data-x]"); if(e.target===ov || (x && x.getAttribute("data-x")==="ok")) close(); });
+  document.body.appendChild(ov);
+}
+function cfdSelCnt_(ov){ var n=cfdSelected_().length, el=ov.querySelector("#cfd-selcnt"); if(el) el.textContent=n?("선택 "+n+"개"):"선택 없음"; }
+function cfdSelected_(){ return __cfd.res.filter(function(r){ return __cfd.sel[r.rel]; }); }
+
+async function cfdFind_(ov, reindex){
+  var box=ov.querySelector("#cfd-res"), q=ov.querySelector("#cfd-q").value.trim();
+  if(__cfd.busy) return;
+  if(!__cfd.src){ var h=await cfdPick_("src"); if(!h) return; }
+  if(!q && !reindex){ box.innerHTML='<div style="color:#B54708;">키워드를 입력하세요 (파일 이름에 들어간 단어 — 도번·S/N·고객명 등)</div>'; return; }
+  if(!(await cfdPerm_(__cfd.src, "read"))){ box.innerHTML='<div style="color:#B42318;">검색 폴더 읽기 권한이 없습니다 — 📁 검색 폴더 연결을 다시 눌러 주세요.</div>'; return; }
+  if(reindex || !__cfd.idx || __cfd.idxRoot!==__cfd.src){
+    __cfd.busy=true; __cfd.abort=false; var t0=Date.now();
+    box.innerHTML='<div style="border:1px solid #D0D5DD;border-radius:10px;padding:10px 12px;background:#F9FAFB;"><div style="display:flex;gap:8px;align-items:center;font-weight:700;"><span>📂 폴더 읽는 중… (처음 한 번 · NAS는 시간이 걸릴 수 있음)</span><span style="flex:1"></span><button type="button" data-x="abort" style="border:1px solid #D0D5DD;background:#fff;border-radius:8px;padding:4px 10px;cursor:pointer;">중지</button></div><div id="cfd-pg" style="font-size:12.5px;color:#475467;margin-top:6px;"></div><div id="cfd-pgs" style="font-size:12px;color:#8A93A6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div></div>';
+    try{
+      __cfd.idx=await cfdIndex_(__cfd.src, function(d, n, path){ var a=box.querySelector("#cfd-pg"), b=box.querySelector("#cfd-pgs"); if(a) a.textContent="폴더 "+d.toLocaleString()+"개 · 파일 "+n.toLocaleString()+"개 · "+Math.round((Date.now()-t0)/1000)+"초"; if(b) b.textContent=path||"(연결 폴더)"; });
+      __cfd.idxRoot=__cfd.src;
+    }catch(err){ __cfd.busy=false; __cfd.idx=null; box.innerHTML=String(err&&err.message)==="__abort"?'<div style="color:#667085;">중지했습니다.</div>':'<div style="color:#B42318;">폴더를 읽지 못했습니다: '+cfdE_(err&&err.message||err)+'</div>'; return; }
+    __cfd.busy=false;
+    var lb=ov.querySelector("#cfd-idx"); if(lb) lb.textContent="파일 "+__cfd.idx.length.toLocaleString()+"개 읽어 둠";
+    if(!q){ box.innerHTML='<div style="color:#027A48;">다시 읽었습니다 — 파일 '+__cfd.idx.length.toLocaleString()+'개. 키워드를 입력하고 🔎 검색.</div>'; return; }
+  }
+  var wantX=ov.querySelector("#cfd-tx").checked, wantP=ov.querySelector("#cfd-tp").checked, inDir=ov.querySelector("#cfd-td").checked;
+  var res=__cfd.idx.filter(function(f){ if(!((wantX && CFD_EXT_X.test(f.name)) || (wantP && CFD_EXT_P.test(f.name)))) return false; return cfdMatch_(inDir?f.rel:f.name, q); });
+  res.sort(function(a,b){ return a.rel.localeCompare(b.rel, "ko"); });
+  __cfd.res=res; __cfd.sel={};
+  if(!res.length){ box.innerHTML='<div style="color:#B54708;">검색 결과가 없습니다. (파일 '+__cfd.idx.length.toLocaleString()+'개 중 · 새 파일이면 🔄 다시 읽기)</div>'; return; }
+  var CAP=500, show=res.slice(0, CAP);
+  box.innerHTML='<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap;"><b>'+res.length+'개 찾음</b>'+(res.length>CAP?'<span style="color:#B54708;font-size:12px;">(앞 '+CAP+'개만 표시 — 키워드를 더 좁히세요)</span>':'')+'<span style="flex:1"></span><span id="cfd-selcnt" style="font-weight:700;color:#5B3EAE;">선택 없음</span><button type="button" data-x="all" style="border:1px solid #D0D5DD;background:#fff;border-radius:6px;padding:3px 10px;cursor:pointer;">모두 선택</button><button type="button" data-x="none" style="border:1px solid #D0D5DD;background:#fff;border-radius:6px;padding:3px 10px;cursor:pointer;">선택 해제</button></div>'
+    +'<div style="max-height:360px;overflow:auto;border:1px solid #EAECF0;border-radius:8px;background:#fff;"><table style="width:100%;border-collapse:collapse;font-size:12.5px;"><thead><tr style="background:#F2F4F7;position:sticky;top:0;"><th style="width:30px;padding:6px;"></th><th style="text-align:left;padding:6px;">파일 이름</th><th style="text-align:left;padding:6px;">폴더</th><th style="padding:6px;white-space:nowrap;">수정일</th><th style="padding:6px;">크기</th></tr></thead><tbody>'
+    +show.map(function(r, i){ var pdf=CFD_EXT_P.test(r.name);
+      return '<tr style="border-top:1px solid #F2F4F7;"><td style="text-align:center;padding:4px;"><input type="checkbox" data-ck="'+i+'"></td><td style="padding:4px 6px;">'+(pdf?'📕 ':'📗 ')+cfdE_(r.name)+'</td><td style="padding:4px 6px;color:#667085;">'+cfdE_(r.dir||"(연결 폴더)")+'</td><td data-md="'+i+'" style="padding:4px 6px;color:#667085;white-space:nowrap;text-align:center;"></td><td data-sz="'+i+'" style="padding:4px 6px;color:#667085;text-align:right;white-space:nowrap;"></td></tr>'; }).join("")
+    +'</tbody></table></div>';
+  // 수정일·크기는 보이는 줄만 나중에 채움 (NAS 파일을 하나씩 열어 봐야 해서)
+  (async function(){ for(var i=0;i<Math.min(show.length, 200);i++){ if(__cfd.res!==res) return;
+    try{ var f=await show[i].h.getFile(); var a=box.querySelector('[data-md="'+i+'"]'), b=box.querySelector('[data-sz="'+i+'"]'); if(a) a.textContent=cfdFmtDate_(f.lastModified); if(b) b.textContent=cfdFmtSize_(f.size); }catch(_){} } })();
+}
+
+// 선택 파일 → 붙여넣기 폴더 복사 (같은 이름이 있으면 덮어쓸지 물음 — 아니면 (1)(2)… 붙임)
+async function cfdCopy_(ov, thenPdf){
+  var out=ov.querySelector("#cfd-out"), sel=cfdSelected_();
+  if(__cfd.busy) return;
+  if(!sel.length){ out.innerHTML='<div style="color:#B54708;">① 검색 결과에서 복사할 파일을 체크하세요.</div>'; return; }
+  if(thenPdf){ var dp=cfdLs_("cfdDstPath"); if(!dp){ out.innerHTML='<div style="color:#B54708;">PDF 변환하려면 아래 ⚙에 <b>붙여넣기 폴더 실제 경로</b>를 먼저 적어 주세요.</div>'; ov.querySelector("#cfd-set").open=true; ov.querySelector("#cfd-dstpath").focus(); return; } }
+  if(!__cfd.dst){ var h=await cfdPick_("dst"); if(!h) return; }
+  if(!(await cfdPerm_(__cfd.dst, "readwrite"))){ out.innerHTML='<div style="color:#B42318;">붙여넣기 폴더 쓰기 권한이 없습니다 — 📁 붙여넣기 폴더 선택을 다시 눌러 주세요.</div>'; return; }
+  if(thenPdf && cfdPathOk_(cfdLs_("cfdDstPath"), __cfd.dst)===false && !confirm("붙여넣기 폴더 실제 경로의 끝 폴더 이름이 연결한 폴더("+__cfd.dst.name+")와 다릅니다.\n그래도 계속할까요?")) return;
+  // 같은 이름 확인
+  var exists=[]; for(const r of sel){ try{ await __cfd.dst.getFileHandle(r.name); exists.push(r.name); }catch(_){} }
+  var overwrite=true;
+  if(exists.length) overwrite=confirm("붙여넣기 폴더에 같은 이름의 파일이 "+exists.length+"개 있습니다.\n"+exists.slice(0,8).join("\n")+(exists.length>8?"\n…":"")+"\n\n[확인] 덮어쓰기   [취소] 이름 뒤에 (1)(2)… 붙여 따로 저장");
+  __cfd.busy=true; var done=[], fail=[], used={};
+  out.innerHTML='<div id="cfd-cp" style="color:#475467;font-weight:600;">복사 중…</div>';
+  for(var i=0;i<sel.length;i++){ var r=sel[i], name=r.name;
+    var cp=out.querySelector("#cfd-cp"); if(cp) cp.textContent="복사 중… ("+(i+1)+"/"+sel.length+") "+name;
+    try{
+      var dot=name.lastIndexOf("."), base=dot>0?name.slice(0,dot):name, ext=dot>0?name.slice(dot):"", n=1;
+      // 이번에 고른 파일끼리 이름이 같거나(다른 폴더) 덮어쓰기 안 함이면 번호 붙임
+      while(used[name.toLowerCase()] || (!overwrite && exists.indexOf(r.name)>=0 && await cfdExists_(__cfd.dst, name))){ name=base+"("+n+")"+ext; n++; }
+      used[name.toLowerCase()]=1;
+      var f=await r.h.getFile();
+      var fh=await __cfd.dst.getFileHandle(name, { create:true }), w=await fh.createWritable();
+      await w.write(f); await w.close();
+      done.push({ src:r, name:name });
+    }catch(err){ fail.push(r.name+" — "+(err&&err.message||err)); }
+  }
+  __cfd.busy=false; __cfd.copied=done;
+  out.innerHTML='<div style="border:1px solid #ABEFC6;background:#ECFDF3;border-radius:10px;padding:10px 12px;"><b style="color:#027A48;">✔ '+done.length+'개 복사 → 📁 '+cfdE_(__cfd.dst.name)+'</b>'
+    +'<div style="font-size:12.5px;color:#344054;margin-top:4px;">'+done.map(function(d){ return cfdE_(d.name)+(d.name!==d.src.name?' <span style="color:#B54708;">(이름 바꿈)</span>':''); }).join("<br>")+'</div>'
+    +(fail.length?'<div style="color:#B42318;margin-top:6px;font-size:12.5px;">✖ 실패 '+fail.length+'개<br>'+fail.map(cfdE_).join("<br>")+'</div>':'')+'</div>';
+  if(thenPdf){ var xs=done.filter(function(d){ return CFD_EXT_X.test(d.name); }).map(function(d){ return cfdJoin_(cfdLs_("cfdDstPath"), d.name); });
+    if(!xs.length){ out.insertAdjacentHTML("beforeend", '<div style="color:#B54708;margin-top:6px;">PDF로 바꿀 엑셀 파일이 없습니다.</div>'); return; }
+    cfdPdfLaunch_({ files:xs, out:"", open:ov.querySelector("#cfd-open").checked });
+    out.insertAdjacentHTML("beforeend", '<div style="color:#5B3EAE;margin-top:6px;font-weight:600;">📄 PDF 도우미에 '+xs.length+'개 변환 요청 — 이 PC 엑셀이 변환 후 결과 창을 띄웁니다. (아무 반응이 없으면 ⚙ PDF 도우미 설치 확인)</div>'); }
+}
+async function cfdExists_(dir, name){ try{ await dir.getFileHandle(name); return true; }catch(_){ return false; } }
+
+// 복사하지 않고 검색 폴더 원본 옆에 PDF
+function cfdPdfSel_(ov){
+  var out=ov.querySelector("#cfd-out"), sel=cfdSelected_().filter(function(r){ return CFD_EXT_X.test(r.name); }), sp=cfdLs_("cfdSrcPath");
+  if(!sel.length){ out.innerHTML='<div style="color:#B54708;">① 검색 결과에서 PDF로 바꿀 엑셀 파일을 체크하세요.</div>'; return; }
+  if(!sp){ out.innerHTML='<div style="color:#B54708;">아래 ⚙에 <b>검색 폴더 실제 경로</b>를 먼저 적어 주세요.</div>'; ov.querySelector("#cfd-set").open=true; ov.querySelector("#cfd-srcpath").focus(); return; }
+  if(cfdPathOk_(sp, __cfd.src)===false && !confirm("검색 폴더 실제 경로의 끝 폴더 이름이 연결한 폴더("+__cfd.src.name+")와 다릅니다.\n그래도 계속할까요?")) return;
+  cfdPdfLaunch_({ files:sel.map(function(r){ return cfdJoin_(sp, r.rel); }), out:"", open:ov.querySelector("#cfd-open").checked });
+  out.innerHTML='<div style="color:#5B3EAE;font-weight:600;">📄 PDF 도우미에 '+sel.length+'개 변환 요청 — PDF는 원본 엑셀과 같은 폴더에 저장됩니다. (아무 반응이 없으면 ⚙ PDF 도우미 설치 확인)</div>';
+}
+// ntlqmspdf: 링크로 도우미 실행 (payload 없으면 도우미가 파일 선택 창을 띄움)
+function cfdPdfLaunch_(payload){
+  var url="ntlqmspdf:pick";
+  if(payload){ var bytes=new TextEncoder().encode(JSON.stringify(payload)), bin=""; for(var i=0;i<bytes.length;i++) bin+=String.fromCharCode(bytes[i]);
+    url="ntlqmspdf:"+btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }
+  if(url.length>30000){ alert("한 번에 너무 많은 파일입니다. 나눠서 변환하세요."); return; }
+  var a=document.createElement("a"); a.href=url; a.style.display="none"; document.body.appendChild(a); a.click(); setTimeout(function(){ a.remove(); }, 1000);
+}
+// 설치 파일: %LOCALAPPDATA%\NTLQMS\qms_pdf.ps1 + ntlqmspdf: 링크 등록 (HKCU — 관리자 권한 불필요)
+function cfdHelperDl_(){
+  var L=["@echo off","setlocal","set \"D=%LOCALAPPDATA%\\NTLQMS\"","if not exist \"%D%\" mkdir \"%D%\"","if exist \"%D%\\qms_pdf.b64\" del \"%D%\\qms_pdf.b64\""];
+  for(var i=0;i<CFD_PS1_B64.length;i+=76) L.push(">>\"%D%\\qms_pdf.b64\" echo "+CFD_PS1_B64.slice(i, i+76));
+  L=L.concat(["certutil -f -decode \"%D%\\qms_pdf.b64\" \"%D%\\qms_pdf.ps1\" >nul","del \"%D%\\qms_pdf.b64\"",
+    "if not exist \"%D%\\qms_pdf.ps1\" goto fail",
+    "reg add \"HKCU\\Software\\Classes\\ntlqmspdf\" /ve /d \"URL:QMS PDF Helper\" /f >nul",
+    "reg add \"HKCU\\Software\\Classes\\ntlqmspdf\" /v \"URL Protocol\" /d \"\" /f >nul",
+    "reg add \"HKCU\\Software\\Classes\\ntlqmspdf\\shell\\open\\command\" /ve /d \"powershell.exe -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File \\\"%D%\\qms_pdf.ps1\\\" \\\"%%1\\\"\" /f >nul",
+    "if errorlevel 1 goto fail",
+    "echo.","echo  QMS PDF Helper installed: %D%\\qms_pdf.ps1","echo  Go back to QMS and press the PDF button.","echo.","pause","exit /b 0",
+    ":fail","echo  Install FAILED.","pause","exit /b 1"]);
+  var blob=new Blob([L.join("\r\n")+"\r\n"], { type:"application/octet-stream" });
+  var a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="QMS_PDF도우미_설치.bat"; document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
+
 function coaFillOpen_(){
   var old=document.getElementById("coafill-ov"); if(old) old.remove();
   var ov=document.createElement("div"); ov.id="coafill-ov"; ov.style.cssText="position:fixed;inset:0;z-index:100070;background:rgba(16,24,40,.5);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:30px 12px;";
@@ -21347,7 +21609,7 @@ document.addEventListener("click", function(e){ var root=document.getElementById
 });
 document.addEventListener("change", function(e){ var s=e.target.closest && e.target.closest("#au-root select[data-dept]"); if(!s || !__au.adm) return; var u=auUser_(s.getAttribute("data-dept")); if(!u) return; u.dept=s.value; auSave_("부서 변경: "+u.name+" → "+u.dept); auRender_(); });
 function auShow_(){ auRender_(); auFetch_(function(v){ if(v){ __au.cfg=v; auCachePut_(v); if(!__au.dirty) auRender_(); } }); }
-(function(){ var f=function(){ try{ auGuardFn_("coaFillOpen_", "coafill", 2); auGuardFn_("qcMasterOpenByDraw_", "qcmaster", 3); auCss_(); auBoot_(); }catch(e){ try{ console.warn("auth boot", e); }catch(_){} } }; if(document.readyState==="loading") document.addEventListener("DOMContentLoaded", function(){ setTimeout(f, 0); }); else setTimeout(f, 0); })();
+(function(){ var f=function(){ try{ auGuardFn_("coaFillOpen_", "coafill", 2); auGuardFn_("coaFindOpen_", "coafind", 2); auGuardFn_("qcMasterOpenByDraw_", "qcmaster", 3); auCss_(); auBoot_(); }catch(e){ try{ console.warn("auth boot", e); }catch(_){} } }; if(document.readyState==="loading") document.addEventListener("DOMContentLoaded", function(){ setTimeout(f, 0); }); else setTimeout(f, 0); })();
 /* ==================== 📺 금일 납품 현황판 (현황 소메뉴) ====================
    오늘 납품할 물량이 지금 어느 공정에 있는지: 생산 → 후처리 → 수입 → 측정 → 기능 → 출하 → 분출
    · 대상: MAIN 최종납기 = 오늘 · 특별납기 가능일(고객 약속일)이 있으면 그 날짜 · 검수품(일정 달력 '검수' PROJECT)은 하루 전(전 근무일)
@@ -23968,19 +24230,19 @@ function shRender_(){
 /* ==================== 📢 업데이트 안내 (버전별 1번 표시) ====================
    다음 버전부터는 QMS_RELEASE_NOTE 의 ver·title·items 만 바꾸면 됨. 사람마다(이 PC 브라우저) 그 버전에서 처음 열 때 한 번 뜸 */
 var QMS_RELEASE_NOTE = {
-  ver:"10.25", date:"2026-10-25", title:"📤 고객송부 REV", where:"특별납기 › 고객송부REV",
+  ver:"10.25", id:"10.25-coafind", date:"2026-12-01", title:"📂 성적서 찾기·PDF", where:"검사 › 성적서 찾기·PDF",
   items:[
-    "고객 미납현황 엑셀(개발·양산·단품)을 올리면 MAIN 진행 단계로 코미코인계·최종납기·특이사항을 자동으로 채웁니다.",
-    "세정품은 코미코인계(코미코로 넘기는 날)를 먼저 채우고, 최종납기는 코미코인계 + 세정 5일(영업일)로 넣습니다.",
-    "'⚠ 확인 필요'만 보고 고친 뒤 ⬇ REV 엑셀 받기 → 고객 양식 그대로, 바뀐 칸만 노란색으로 나옵니다.",
-    "납품대기요청·발주취소 줄은 그대로 두고, 다음 파일에서 새로 생긴 PO는 🆕 추가 발주로 따로 표시합니다.",
-    "메뉴 정리: 검사 메뉴 순서 변경 · 월별 현황에 주간 출하 포함 · 납기 변경 이력과 도번 조회(품목 전체 이력 탭)로 합침."
+    "종합제품관리 엑셀 매크로(키워드 검색·다중 복사 / 엑셀→PDF)를 QMS에서 바로 씁니다.",
+    "검색 폴더를 한 번 연결하면 하위 폴더까지 파일 이름으로 찾고(띄어쓰기=모두 포함, 쉼표=하나라도), 체크한 파일을 붙여넣기 폴더로 복사합니다.",
+    "📋 복사 + 📄 PDF: 복사한 엑셀을 이 PC 엑셀로 PDF 변환 (매크로와 같은 결과). PC마다 처음 한 번 ⚙ PDF 도우미 설치가 필요합니다.",
+    "📄 엑셀 파일 골라 PDF: 매크로처럼 파일 선택 창 → 저장 폴더 선택 창으로 변환합니다."
   ],
-  action:{ label:"📤 고객송부REV 열기", run:function(){ var nv=document.querySelector('.nav-item[data-view="custrev"]'); if(nv) nv.click(); } }
+  action:{ label:"📂 성적서 찾기·PDF 열기", run:function(){ if(typeof coaFindOpen_==="function") coaFindOpen_(); } }
 };
 function qmsReleaseNoteShow_(force){
   var R=QMS_RELEASE_NOTE, key="qmsReleaseSeen"; if(!R) return;
-  if(!force){ try{ if(localStorage.getItem(key)===R.ver) return; }catch(_){} }
+  var seenId=R.id||R.ver;   // [수정] 버전을 안 올려도 새 안내는 id로 한 번 표시
+  if(!force){ try{ if(localStorage.getItem(key)===seenId) return; }catch(_){} }
   if(document.getElementById("qms-relnote")) return;
   var E=function(t){ return String(t==null?"":t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); };
   var ov=document.createElement("div"); ov.id="qms-relnote";
@@ -23994,7 +24256,7 @@ function qmsReleaseNoteShow_(force){
     +'<div style="display:flex;gap:8px;justify-content:flex-end;padding:10px 20px 18px;flex-wrap:wrap;">'
     +  (R.action?'<button type="button" data-x="go" style="background:#1D6F42;color:#fff;border:0;border-radius:9px;padding:10px 16px;font-weight:700;cursor:pointer;">'+E(R.action.label)+'</button>':'')
     +  '<button type="button" data-x="ok" style="background:#1F2A44;color:#fff;border:0;border-radius:9px;padding:10px 18px;font-weight:700;cursor:pointer;">확인</button></div></div>';
-  var close=function(){ try{ localStorage.setItem(key, R.ver); }catch(_){} try{ ov.remove(); }catch(_){} };
+  var close=function(){ try{ localStorage.setItem(key, seenId); }catch(_){} try{ ov.remove(); }catch(_){} };
   ov.addEventListener("click", function(e){ var x=e.target.closest("[data-x]"); if(e.target===ov || (x && x.getAttribute("data-x")==="ok")){ close(); return; }
     if(x && x.getAttribute("data-x")==="go"){ close(); try{ R.action.run(); }catch(_){} } });
   document.body.appendChild(ov);
