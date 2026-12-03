@@ -22985,11 +22985,11 @@ function smProducts0_(D){
     var o=out[key]||(out[key]={ k:key, partNo:r.partNo||"", draw:r.oldDrawingNo||"", name:r.partName||"", spec:ms, open:0, late:0, due:"", orders:[], doneOrders:[], tags:{} });
     if(!o.draw && r.oldDrawingNo) o.draw=r.oldDrawingNo; if(ms && ms.length>o.spec.length) o.spec=ms; o.tags[smTag_(ms)]=1;
     if(q<=0) return; if(typeof mainHasPRPO==="function" && !mainHasPRPO(r)) return;
-    var st=""; try{ st=computeProductStatus(r)||""; }catch(_){} var due0=String(r.dueDate||"").slice(0,10), done=function(){ o.doneOrders.push({ no:r.orderNo||"", pj:String(r.vendor||"").trim(), qty:q, rest:0, due:due0, st:st||"출고", done:true, ship:String(r.shipDate||"").slice(0,10) }); };
+    var st=""; try{ st=computeProductStatus(r)||""; }catch(_){} var due0=String(r.dueDate||"").slice(0,10), done=function(){ o.doneOrders.push({ no:r.orderNo||"", pj:String(r.vendor||"").trim(), po:String(r.prpo==null?(r.po||""):r.prpo), qty:q, rest:0, due:due0, st:st||"출고", done:true, ship:String(r.shipDate||"").slice(0,10) }); };
     if(/완료|출고/.test(st)){ done(); return; }   // [추가] 출고·납품완료 주문은 이력 보기용으로 따로
     var shp=0; try{ shp=Math.max(0, Math.min(q, Number(computeStockPreShip(r))||0)); }catch(_){} var rest=q-shp; if(rest<=0){ done(); return; }
     var due=String(r.dueDate||"").slice(0,10); o.open+=rest; if(due && due<t) o.late+=rest; if(due && (!o.due || due<o.due)) o.due=due;
-    o.orders.push({ no:r.orderNo||"", pj:String(r.vendor||"").trim(), qty:q, rest:rest, due:due, st:st||"생산" }); });
+    o.orders.push({ no:r.orderNo||"", pj:String(r.vendor||"").trim(), po:String(r.prpo==null?(r.po||""):r.prpo), qty:q, rest:rest, due:due, st:st||"생산" }); });
   return out; }
 // ── 화면
 var SM_PULL={ C:null, get:function(){ return __sm.d; }, snap:function(){ return __sm.snap; }, setSnap:function(x){ __sm.snap=x; }, cache:function(){ smCache_(); } };
@@ -23163,7 +23163,7 @@ function smClick_(e){ var t=e.target, tb=t.closest("[data-stab]"), a=t.closest("
   if(k==="smadd") return smMatPop_(null); if(k==="smedit") return smMatPop_(a.getAttribute("data-k"));
   if(k==="smdelm"){ var mk=a.getAttribute("data-k"), C2=smCalc_(), e2=C2.S[mk]; if(e2 && (e2.in||e2.alloc) && !confirm("이 소재로 입고·할당 내역이 있습니다. 등록만 지울까요? (내역은 남음)")) return; if(!(e2 && (e2.in||e2.alloc)) && !confirm("이 소재 등록을 지울까요?")) return; delete __sm.d.items[mk]; smSave_(); smRender_(); return; }
   if(k==="sq"){ var qi=document.getElementById("sm-q"); __sm.q=qi?qi.value.trim():""; smRender_(); return; } if(k==="sqx"){ __sm.q=""; smRender_(); return; }
-  if(k==="sost"){ var sv=a.getAttribute("data-s"); __sm.ordSt=(__sm.ordSt===sv?"":sv); smRender_(); return; } if(k==="soxlsx") return smOrdXlsx_();
+  if(k==="sost"){ var sv=a.getAttribute("data-s"); __sm.ordSt=(__sm.ordSt===sv?"":sv); smRender_(); return; } if(k==="soxlsx") return smOrdXlsx_(); if(k==="soxeu") return smXlsxEugene_();
   if(k==="saedit") return smAllocPop_(id); if(k==="stedit") return smTxPop_(null, id);
   if(k==="spdet"){ var pk=a.getAttribute("data-k"); __sm.open[pk]=!__sm.open[pk]; smRender_(); return; }
   if(k==="sadel"){ var C=smCalc_(); if(C.A[id] && C.A[id].used>0 && !confirm("이 할당으로 이미 "+C.A[id].used+"개를 사용했습니다. 그래도 지울까요? (사용 내역은 남고 '할당 없음'이 됩니다)")) return; if(!(C.A[id] && C.A[id].used>0) && !confirm("이 할당을 지울까요?")) return; __sm.d.alloc=__sm.d.alloc.filter(function(x){ return x.id!==id; }); smSave_(); smRender_(); return; }
@@ -23473,7 +23473,7 @@ function smOrdHtml_(){
   var badge={ none:'<span class="ft-tg" style="background:#FEF3F2;color:#B42318;">❌ 할당 없음</span>', part:'<span class="ft-tg" style="background:#FFFAEB;color:#B54708;">⚠ 일부 할당</span>', full:'<span class="ft-tg" style="background:#ECFDF3;color:#067647;">✅ 할당 완료</span>', use:'<span class="ft-tg" style="background:#EFF8FF;color:#175CD3;">🔧 사용 완료</span>', done:'<span class="ft-tg" style="background:#F2F4F7;color:#344054;">📦 출고 완료</span>' };
   var kp=function(s, label, col){ return '<div data-a="sost" data-s="'+s+'" style="cursor:pointer;'+(stF===s?'outline:2px solid #1F2A44;':'')+'"><span>'+label+'</span><b style="color:'+col+';">'+(s?cnt(s):all.length)+'건</b></div>'; };
   return '<div class="ft-tool"><input id="sm-q" type="search" placeholder="🔎 품번·도번·ORDER NO.·PROJECT" value="'+E(__sm.q)+'" style="min-width:260px;"><button type="button" class="ft-btn sm pri" data-a="sq">검색</button>'+(__sm.q?'<button type="button" class="ft-btn sm" data-a="sqx">✕ 검색 지우기</button>':'')+'<label class="m" style="display:flex;align-items:center;gap:4px;">구분 <select id="sm-tagf"><option value="">전체</option>'+Object.keys(tags).sort().map(function(x){ return '<option value="'+E(x)+'"'+(tf===x?' selected':'')+'>'+E(x)+'</option>'; }).join("")+'</select></label>'
-    +'<label class="m" style="display:flex;align-items:center;gap:5px;white-space:nowrap;"><input type="checkbox" id="sm-lateonly"'+(lateOnly?' checked':'')+' style="width:16px;height:16px;margin:0;flex:none;"> 미납(납기 지남)만</label><label class="m" style="display:flex;align-items:center;gap:5px;white-space:nowrap;" title="출고·납품 완료된 관리번호도 함께 보기 (할당·사용 기록 없어도)"><input type="checkbox" id="sm-withdone"'+(__sm.withDone?' checked':'')+' style="width:16px;height:16px;margin:0;flex:none;"> 출고 완료 포함</label><span style="flex:1;"></span>'+(Object.keys(__sm.d.excl||{}).length?'<button type="button" class="ft-btn sm" data-a="sgoexcl" title="LIST에서 뺀 품목 보기·되돌리기">🚫 제외한 품목 '+Object.keys(__sm.d.excl||{}).length+'</button>':'')+'<button type="button" class="ft-btn sm" data-a="soxlsx">📥 엑셀</button>'+(function(){ var n=smFracCands_().length; return n?'<button type="button" class="ft-btn sm" data-a="sfrac" style="color:#B54708;border-color:#FEC84B;" title="예전에 올림(1개)으로 넣은 할당·사용을 0.25 단위로">🔢 0.25 단위로 맞추기 '+n+'</button>':''; })()+'</div>'
+    +'<label class="m" style="display:flex;align-items:center;gap:5px;white-space:nowrap;"><input type="checkbox" id="sm-lateonly"'+(lateOnly?' checked':'')+' style="width:16px;height:16px;margin:0;flex:none;"> 미납(납기 지남)만</label><label class="m" style="display:flex;align-items:center;gap:5px;white-space:nowrap;" title="출고·납품 완료된 관리번호도 함께 보기 (할당·사용 기록 없어도)"><input type="checkbox" id="sm-withdone"'+(__sm.withDone?' checked':'')+' style="width:16px;height:16px;margin:0;flex:none;"> 출고 완료 포함</label><span style="flex:1;"></span>'+(Object.keys(__sm.d.excl||{}).length?'<button type="button" class="ft-btn sm" data-a="sgoexcl" title="LIST에서 뺀 품목 보기·되돌리기">🚫 제외한 품목 '+Object.keys(__sm.d.excl||{}).length+'</button>':'')+'<button type="button" class="ft-btn sm" data-a="soxlsx">📥 엑셀</button><button type="button" class="ft-btn sm pri" data-a="soxeu" title="고객 AL3003 파일 유진기준내역 시트 양식 그대로 — 소재입고·관리번호 줄 (출고 완료 포함) · J~L(입고 유상·출고 무상/유상)은 빈칸">📥 고객용 엑셀</button>'+(function(){ var n=smFracCands_().length; return n?'<button type="button" class="ft-btn sm" data-a="sfrac" style="color:#B54708;border-color:#FEC84B;" title="예전에 올림(1개)으로 넣은 할당·사용을 0.25 단위로">🔢 0.25 단위로 맞추기 '+n+'</button>':''; })()+'</div>'
     +'<div class="ft-kp" style="grid-template-columns:repeat(6,minmax(0,1fr));">'+kp("","출고 전 주문 (전체)","#101828").replace(/>\d+건</, ">"+all.filter(function(r){ return r.st!=="done"; }).length+"건<")+kp("none","❌ 할당 없음","#B42318")+kp("part","⚠ 일부 할당","#B54708")+kp("full","✅ 할당 완료","#067647")+kp("use","🔧 사용 완료","#175CD3")+(__sm.withDone?kp("done","📦 출고·납품 완료","#344054"):'')+'<div><span>할당 요청할 소재 (부족 합)'+(function(){ var n={}; all.forEach(function(r){ if(!r.per && r.st!=="done") n[r.k]=1; }); var c=Object.keys(n).length; return c?' · <small style="color:#B54708;font-weight:700;font-size:12px;">생산수 미정 '+c+'품번</small>':''; })()+'</span><b style="color:'+(gapSum?'#B42318':'#067647')+';">'+gapSum+'개</b></div></div>'
     +'<div class="m" style="margin:-2px 0 8px;">MAIN의 출고 전 '+E(__sm.d.cfg.kw||"AL3003")+' 주문을 관리번호별로 · <b>1소재당 생산 칸에 숫자를 넣으면 (품번마다 한 번) 같은 품번 모든 줄에 적용</b> · 필요 소재 = 미출고 ÷ 1소재당 생산 (0.25 단위까지) · 할당은 ORDER NO.를 적은 할당 → 같은 품번 납기 빠른 주문 순으로 나눠 봄 · 위 칸을 누르면 그 상태만</div>'
     +smBulkBar_()+'<div class="ft-card sm-sc"><table class="ft-tb ftp"><thead><tr><th class="c"><input type="checkbox" id="sm-osel-all" title="보이는 관리번호 모두 선택"'+(function(){ var O=L, S=__sm.osel||{}; return (O.length && O.every(function(r){ return S[smOK_(r.o.no, r.o.pj)]; }))?' checked':''; })()+' style="width:16px;height:16px;"></th><th>상태</th><th>ORDER NO.</th><th>PROJECT NO.</th><th>도번 · 품명</th><th>구분</th><th>납기</th><th>미출고</th><th title="소재 1개로 이 제품을 몇 개 만드는지 — 품번마다 한 번만 넣으면 모든 관리번호에 적용">1소재당 생산</th><th>필요 소재</th><th>할당</th><th>사용 (이 관리번호)</th><th>부족</th><th>작업 지시</th><th></th></tr></thead><tbody>'
@@ -23501,6 +23501,65 @@ function smXlsxCust_(){ if(typeof XLSX==="undefined"){ alert("엑셀 라이브�
   var t=[["일자","구분","소재","수량","제품","ORDER NO."]]; (__sm.d.tx||[]).filter(function(x){ return x.type!=="buy" && x.type!=="buse"; }).slice().sort(function(x,y){ return String(x.date).localeCompare(String(y.date)); }).forEach(function(x){ t.push([x.date,({ "in":"입고", "use":"사용", "ret":"반납", "adj":"재고 조정" })[x.type]||x.type,x.mat,ftN_(x.qty),x.prod||"",x.orderNo||""]); });
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(t), "입고·사용 내역");
   XLSX.writeFile(wb, "사급소재_보유현황_고객제출용_"+t0+".xlsx"); }
+// [추가] 고객용 엑셀 — 고객 AL3003 관리 파일 '유진기준내역' 양식 그대로 (소재별: 소재입고 줄 + 관리번호 줄, 날짜순)
+//   J(입고 유상)·K(출고 무상)·L(출고 유상)은 직접 적을 수 있게 빈칸 · 소재입고일 = 할당일 이전 입고분을 오래된 것부터 채운 순서(선입선출) — 못 찾으면 빈칸
+function smXlsxEugene_(){ if(typeof XLSX==="undefined"){ alert("엑셀 라이브러리 로딩 중입니다."); return; }
+  var wd=__sm.withDone; __sm.withDone=true; var R=null; try{ R=smOrders_(); }finally{ __sm.withDone=wd; }
+  if(!R){ alert("MAIN 데이터가 아직 없습니다 — MAIN 화면을 한 번 연 뒤 다시 누르세요"); return; }
+  var I=__sm.d.items||{}, AL=__sm.d.alloc||[], TX=__sm.d.tx||[], t0=ftToday_(), ik=Object.keys(I);
+  var matKey=function(m){ var k=ftK_(m); if(I[k]) return k; var h=ik.filter(function(x){ return ftK_(I[x].name)===k || ftK_(I[x].code)===k; })[0]; return h||k; };
+  var noOf=function(k){ var it=I[k]; return it?(it.code||it.name||k):String(k||""); };
+  var md=function(s){ var m=String(s||"").match(/^(\d{4})-(\d{2})-(\d{2})/); return m?(+m[2])+"/"+(+m[3]):String(s||""); };
+  var poOf=function(s){ var t=String(s||""), m=t.match(/45\d{8}/g); return m?m.filter(function(x,i){ return m.indexOf(x)===i; }).join(", "):t.trim(); };
+  // 소재입고일: 소재마다 입고를 날짜순으로 쌓고, 할당을 날짜순으로 오래된 입고분부터 채움
+  var fifo={}, rcv={}; TX.forEach(function(t){ if(t.type==="in") (rcv[matKey(t.mat)]=rcv[matKey(t.mat)]||[]).push({ d:t.date, q:ftN_(t.qty) }); });
+  Object.keys(rcv).forEach(function(k){ var Q=rcv[k].sort(function(a,b){ return String(a.d).localeCompare(String(b.d)); }).map(function(x){ return { d:x.d, q:x.q }; });
+    AL.filter(function(a){ return matKey(a.mat)===k; }).slice().sort(function(a,b){ return String(a.date).localeCompare(String(b.date)) || ((a.ts||0)-(b.ts||0)); }).forEach(function(a){ var need=ftN_(a.qty), got=[];
+      for(var qi=0; qi<Q.length && need>0.001; qi++){ if(String(Q[qi].d)>String(a.date||"")) break; var g=Math.min(need, Q[qi].q); if(g>0.001){ got.push([Q[qi].d, smQ_(g)]); need-=g; Q[qi].q-=g; } }   // 할당일 이전 입고분만 (QMS에 안 넣은 옛 입고는 빈칸)
+      fifo[a.id]=got; }); });
+  var rcvTxt=function(als){ var m={}, o=[]; als.forEach(function(a){ (fifo[a.id]||[]).forEach(function(g){ if(!(g[0] in m)){ m[g[0]]=0; o.push(g[0]); } m[g[0]]+=g[1]; }); });
+    o.sort(); if(!o.length) return ""; if(o.length===1) return o[0]; return o.map(function(d){ return md(d)+"("+smQ_(m[d])+")"; }).join(","); };
+  // 줄 만들기
+  var G={}, used={}, grp=function(k){ return G[k]||(G[k]=[]); };
+  var byProd=function(p){ var c=[ftK_(p.partNo), ftK_(p.draw), ftK_(String(p.partNo||"").replace(/\(.*?\)/g,""))].filter(Boolean); return ik.filter(function(x){ return (I[x].prods||[]).some(function(pc){ return c.indexOf(ftK_(pc))>=0; }); })[0]||""; };   // 품번에 (신규) 등이 붙은 경우
+  R.forEach(function(r){ var mk=smMatOfProd_(r.k)[0]||byProd(r.p)||(r.allocs[0]?matKey(r.allocs[0].mat):"")||(ik.length===1?ik[0]:""), o=r.o, p=r.p;
+    var als=r.allocs.slice().sort(function(a,b){ return String(a.date).localeCompare(String(b.date)); }); als.forEach(function(a){ used[a.id]=1; });
+    var ad={}, ao=[]; als.forEach(function(a){ if(!(a.date in ad)){ ad[a.date]=0; ao.push(a.date); } ad[a.date]+=ftN_(a.qty); });   // 같은 날 할당은 합침
+    var note=ao.length?(ao.length===1?ao[0]+" 할당"+((r.st==="part")?"("+r.al+")":""):ao.map(function(d0){ return md(d0)+"("+smQ_(ad[d0])+"EA)"; }).join(", ")+" 할당"):(o.done?"":"할당대기");
+    var wo=r.wo.map(function(w){ return md(w.date)+" 제작진행"+(w.to?"("+w.to+")":""); }).filter(function(x, i, A){ return A.indexOf(x)===i; }).join("/");
+    grp(mk).push({ key:als.length?als[0].date:(o.done?(o.ship||o.due||""):"9999-"+(o.due||"")), kind:"o", v:[noOf(mk), o.no, o.pj, poOf(o.po), p.name, p.draw||p.partNo, ftN_(o.qty), o.done?(o.ship||o.due):o.due, "", "", "", "", "", rcvTxt(als), note, wo] }); });
+  AL.forEach(function(a){ if(used[a.id]) return; var mk=matKey(a.mat);   // MAIN에 없는 관리번호 할당 (이력 등)
+    grp(mk).push({ key:a.date, kind:"o", v:[noOf(mk), a.orderNo||"", a.pj||"", "", "", a.prod||"", ftN_(a.qty), "", "", "", "", "", "", rcvTxt([a]), a.date+" 할당", a.wo?md(a.wo.date)+" 제작진행"+(a.wo.to?"("+a.wo.to+")":""):""] }); });
+  TX.forEach(function(t){ if(!(t.type==="in"||t.type==="ret"||t.type==="adj")) return; var mk=matKey(t.mat), q=ftN_(t.qty)*(t.type==="ret"?-1:1);
+    grp(mk).push({ key:t.date, kind:"i", v:[noOf(mk), "", t.type==="in"?"소재입고":(t.type==="ret"?"소재반납":"재고조정"), "("+Math.abs(q)+"EA)", "", "", "", "", q, "", "", "", "", t.date, t.note||"", ""] }); });
+  var mats=Object.keys(G).sort(function(a,b){ if(!a!==!b) return a?-1:1; var pa=(String(noOf(a)).match(/\(([^)]*)\)/)||[])[1]||noOf(a), pb=(String(noOf(b)).match(/\(([^)]*)\)/)||[])[1]||noOf(b); return String(pa).localeCompare(String(pb)); });
+  var aoa=[["","AL3003 소재","","","","","","","","","","","","","기준일 "+t0,""],
+    ["소재NO.","ORDER-NO","장비명","발주번호","품명","도면번호","발주수량","납품일자","소재입고","","소재출고","","소재미입고","소재입고일","비고","진행여부"],
+    ["","","","","","","","","무상","유상","무상","유상","","","",""]], kinds=["t","h","h"];
+  mats.forEach(function(k){ G[k].sort(function(a,b){ return String(a.key).localeCompare(String(b.key)) || (a.kind==="i"?-1:0)-(b.kind==="i"?-1:0); }).forEach(function(x){ aoa.push(x.v); kinds.push(x.kind); }); });
+  var last=aoa.length; aoa.push(["","","","","","","","","","","","","","","",""]); kinds.push("s");
+  var ws=XLSX.utils.aoa_to_sheet(aoa), sr=last+1;   // 합계 줄 (원본과 같은 SUBTOTAL — 걸러 보면 보이는 줄만 합산)
+  ws[XLSX.utils.encode_cell({ r:last, c:6 })]={ t:"n", f:"SUBTOTAL(9,G4:G"+last+")" };
+  ["I","J","K","L"].forEach(function(cl, i){ ws[XLSX.utils.encode_cell({ r:last, c:8+i })]={ t:"n", f:"SUBTOTAL(9,"+cl+"4:"+cl+last+")" }; });
+  ws[XLSX.utils.encode_cell({ r:last, c:12 })]={ t:"n", f:"(I"+sr+"+J"+sr+")-(K"+sr+"+L"+sr+")" };
+  var toD=function(s){ var m=String(s||"").match(/^(\d{4})-(\d{2})-(\d{2})$/); if(!m) return null; return (Date.UTC(+m[1], +m[2]-1, +m[3])-Date.UTC(1899,11,30))/86400000; };
+  var th={ style:"thin", color:{ rgb:"000000" } }, B={ top:th, bottom:th, left:th, right:th }, F="맑은 고딕";
+  for(var r=0;r<aoa.length;r++){ for(var c=0;c<16;c++){ var a=XLSX.utils.encode_cell({ r:r, c:c }), k=kinds[r]; if(!ws[a]) ws[a]={ t:"s", v:"" };
+    var cell=ws[a], st={ font:{ name:F, sz:11, color:{ rgb:"000000" } }, alignment:{ horizontal:"center", vertical:"center", wrapText:(c===0 && k!=="t") } };
+    if(k==="t"){ if(c>=1 && c<=5){ st.font.sz=20; st.font.bold=true; st.border={ bottom:th }; } if(c===14){ st.font.sz=10; st.font.color={ rgb:"667085" }; } }
+    else if(k==="h"){ st.fill={ patternType:"solid", fgColor:{ rgb:"0B77A0" } }; st.font.color={ rgb:"FFFFFF" }; st.border=B; }
+    else if(k==="s"){ if(c===12) st.font.color={ rgb:"FF0000" }; }
+    else { st.border=B; if(k==="i") st.fill={ patternType:"solid", fgColor:{ rgb:"F6C6AD" } };
+      if((c===7||c===13) && cell.t==="s"){ var dv=toD(cell.v); if(dv!=null){ ws[a]={ t:"n", v:dv, z:"yyyy-mm-dd" }; cell=ws[a]; } }
+    }
+    cell.s=st; } }
+  ws["!merges"]=[{ s:{ r:0, c:1 }, e:{ r:0, c:5 } }, { s:{ r:1, c:0 }, e:{ r:2, c:0 } }].concat([1,2,3,4,5,6,7,12,13,14,15].map(function(c){ return { s:{ r:1, c:c }, e:{ r:2, c:c } }; }), [{ s:{ r:1, c:8 }, e:{ r:1, c:9 } }, { s:{ r:1, c:10 }, e:{ r:1, c:11 } }]);
+  ws["!cols"]=[20.625,12.125,23.125,16.75,34.875,11.75,9.25,15.125,7.5,7.5,7.5,7.5,10,20.125,21.375,18.375].map(function(w){ return { wch:w }; });
+  ws["!rows"]=aoa.map(function(_, i){ return { hpt:i===0?35.25:(i<3?24.95:21.95) }; });
+  ws["!autofilter"]={ ref:"A3:P"+last }; ws["!freeze"]={ xSplit:0, ySplit:3 };
+  ws["!margins"]={ left:0.2, right:0.12, top:0.35, bottom:0.35, header:0.31, footer:0.31 };
+  var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "유진기준내역");
+  XLSX.writeFile(wb, "AL3003_유진기준내역_"+t0+".xlsx"); }
 function smXlsx_(){ if(typeof XLSX==="undefined"){ alert("엑셀 라이브러리 로딩 중입니다."); return; }
   var wb=XLSX.utils.book_new(), C=smCalc_(), P=smProducts_()||{};
   var s=[["소재","입고","사용(출고 완료 포함)","반납·조정","사급 보유","할당 합계","할당 잔량","미할당(사용 불가)"]]; Object.keys(C.S).forEach(function(k){ var e=C.S[k]; s.push([e.name,e.in,e.use+e.ship,e.adj-e.ret,e.stock,e.alloc,e.allocLeft,e.free]); });
