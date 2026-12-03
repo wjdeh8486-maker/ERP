@@ -6193,40 +6193,52 @@ function dvOpen_(from, to){ var E=qmsEsc_, md=(typeof mainData!=="undefined" && 
     +'<div id="dv-list" style="overflow:auto;padding:8px 14px;flex:1;min-height:120px;"></div>'
     +'<div style="padding:10px 14px;border-top:1px solid #EAECF0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><span id="dv-tot" style="color:#475467;"></span><button type="button" data-x="save" style="margin-left:auto;border:none;background:#D92D20;color:#fff;border-radius:8px;padding:9px 16px;font-weight:800;cursor:pointer;">↪ 선택 품목 전용 등록</button></div>');
   var C=[];   // 후보: { no, dw, dwRaw, st, avail, q, on, toNo, need }
+  // [수정] 보내는 쪽만 넣어도 품목 목록이 바로 나옴 (받는 쪽을 넣으면 같은 도번을 위로 올리고 수량 자동 채움) · 3개 중 2개처럼 일부만 넘길 수 있음
   var build=function(){ var f=ov.querySelector("#dv-from").value.trim().toUpperCase(), t=ov.querySelector("#dv-to").value.trim().toUpperCase(), box=ov.querySelector("#dv-list"); C=[];
-    if(!f || !t){ box.innerHTML='<div style="padding:20px;color:#98A2B3;text-align:center;">보내는 쪽·받는 쪽 관리번호를 넣으면 같은 도번 품목이 자동으로 나옵니다</div>'; tot(); return; }
-    if(f===t){ box.innerHTML='<div style="padding:20px;color:#B42318;text-align:center;">보내는 쪽과 받는 쪽이 같습니다</div>'; tot(); return; }
-    var used={}, got={}; (__dv.list||[]).forEach(function(r){ var a=String(r.fromNo||"").toUpperCase(); used[a]=(used[a]||0)+r.qty; if(r.to===t){ var d=qmsNormDraw_(r.dw); got[d]=(got[d]||0)+r.qty; } });
-    var need={}, toNo={}, src=[];
-    md.forEach(function(r){ var no=String(r.orderNo||"").trim(); if(!no || !((Number(r.qty)||0)>0)) return; var b=obsBase_(no).toUpperCase(), dwRaw=String(r.oldDrawingNo||r.partNo||"").trim(), d=qmsNormDraw_(dwRaw); if(!d) return;
-      if(b===t){ var st0=""; try{ st0=computeProductStatus(r)||""; }catch(_){} if(st0!=="출고" && st0!=="완료"){ need[d]=(need[d]||0)+(Number(r.qty)||0); if(!toNo[d]) toNo[d]=no; } }
-      if(b===f){ var st=""; try{ st=computeProductStatus(r)||""; }catch(_){} src.push({ no:no, dw:d, dwRaw:dwRaw, st:st, qty:Number(r.qty)||0 }); } });
+    if(!f){ box.innerHTML='<div style="padding:20px;color:#98A2B3;text-align:center;">보내는 쪽(원래 관리번호)을 넣으면 그 관리번호의 품목이 나옵니다</div>'; tot(); return; }
+    if(t && f===t){ box.innerHTML='<div style="padding:20px;color:#B42318;text-align:center;">보내는 쪽과 받는 쪽이 같습니다</div>'; tot(); return; }
+    var used={}, got={}; (__dv.list||[]).forEach(function(r){ var a=String(r.fromNo||"").toUpperCase(); used[a]=(used[a]||0)+r.qty; if(t && r.to===t){ var d=qmsNormDraw_(r.dw); got[d]=(got[d]||0)+r.qty; } });
+    var need={}, toNo={}, src=[]; TG=[];
+    md.forEach(function(r){ var no=String(r.orderNo||"").trim(); if(!no || !((Number(r.qty)||0)>0)) return; var b=obsBase_(no).toUpperCase(), dwRaw=String(r.oldDrawingNo||r.partNo||"").trim(), d=qmsNormDraw_(dwRaw);
+      if(t && b===t){ var st1=""; try{ st1=computeProductStatus(r)||""; }catch(_){} TG.push({ no:no, dw:d, dwRaw:dwRaw, pn:String(r.partName||""), st:st1, qty:Number(r.qty)||0 }); }   // [추가] 받는 쪽 ORDER NO. 고르기용
+      if(t && b===t && d){ var st0=""; try{ st0=computeProductStatus(r)||""; }catch(_){} if(st0!=="출고" && st0!=="완료"){ need[d]=(need[d]||0)+(Number(r.qty)||0); if(!toNo[d]) toNo[d]=no; } }
+      if(b===f){ var st=""; try{ st=computeProductStatus(r)||""; }catch(_){} src.push({ no:no, dw:d, dwRaw:dwRaw, st:st, qty:Number(r.qty)||0, pn:String(r.partName||"") }); } });
+    if(!src.length){ box.innerHTML='<div style="padding:20px;color:#98A2B3;text-align:center;">'+E(f)+' 관리번호 품목이 없습니다</div>'; tot(); return; }
     Object.keys(got).forEach(function(d){ if(need[d]!=null) need[d]=Math.max(0, need[d]-got[d]); });
-    src.sort(function(a,b){ return a.no.localeCompare(b.no, undefined, { numeric:true }); });
     var left={}; Object.keys(need).forEach(function(d){ left[d]=need[d]; });
-    src.forEach(function(s){ if(need[s.dw]==null) return; var avail=Math.max(0, s.qty-(used[s.no.toUpperCase()]||0)), done=!!DV_DONE_ST[s.st];
-      var q=done?Math.min(avail, left[s.dw]||0):0; if(done) left[s.dw]=(left[s.dw]||0)-q;
-      C.push({ no:s.no, dw:s.dw, dwRaw:s.dwRaw, st:s.st, avail:avail, q:q, on:done && q>0, done:done, toNo:toNo[s.dw]||"", need:need[s.dw] }); });
-    if(!C.length){ box.innerHTML='<div style="padding:20px;color:#98A2B3;text-align:center;">'+E(f)+'와 '+E(t)+'에 같은 도번이 없습니다 (받는 쪽 출고·완료 품목 제외)</div>'; tot(); return; }
-    var nd=C.filter(function(c){ return !c.done; }).length;
-    box.innerHTML='<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap;"><button type="button" data-x="all" style="border:1px solid #D0D5DD;background:#fff;border-radius:7px;padding:3px 10px;cursor:pointer;">전체 선택</button><button type="button" data-x="none" style="border:1px solid #D0D5DD;background:#fff;border-radius:7px;padding:3px 10px;cursor:pointer;">전체 해제</button><span style="color:#667085;">같은 도번 '+C.length+'품목'+(nd?' · 생산 중 '+nd+'품목은 선택 불가':'')+'</span></div>'
-      +'<table style="width:100%;min-width:620px;table-layout:fixed;border-collapse:collapse;"><colgroup>'+[5,16,20,11,12,12,12,12].map(function(w){ return '<col style="width:'+w+'%;">'; }).join("")+'</colgroup><thead><tr>'+["","보낸 ORDER NO.","도번","상태","보낼 수 있는 수량","받는 쪽 필요","전용 수량","받는 ORDER NO."].map(function(h){ return '<th style="padding:6px 3px;background:#344054;color:#fff;font-weight:800;">'+h+'</th>'; }).join("")+'</tr></thead><tbody>'
-      +C.map(function(c, i){ return '<tr style="border-bottom:1px solid #EAECF0;'+(c.done?'':'color:#98A2B3;')+'"><td style="text-align:center;"><input type="checkbox" data-dvc="'+i+'"'+(c.on?' checked':'')+(c.done && c.avail>0?'':' disabled')+'></td>'
-        +'<td style="text-align:center;font-weight:700;">'+E(c.no)+'</td><td style="text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="'+E(c.dwRaw)+'">'+E(c.dwRaw)+'</td>'
-        +'<td style="text-align:center;">'+E(c.st||"-")+(c.done?'':'<div style="font-size:10px;">생산 중 — 제외</div>')+'</td><td style="text-align:center;">'+c.avail+'</td><td style="text-align:center;">'+(c.need||0)+'</td>'
-        +'<td style="text-align:center;"><input type="number" min="0" max="'+c.avail+'" data-dvq="'+i+'" value="'+c.q+'"'+(c.done?'':' disabled')+' style="width:64px;padding:4px;border:1px solid #D0D5DD;border-radius:6px;text-align:center;"></td>'
-        +'<td style="text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+E(c.toNo||"-")+'</td></tr>'; }).join("")+'</tbody></table>';
+    src.sort(function(a,b){ return a.no.localeCompare(b.no, undefined, { numeric:true }); });
+    src.forEach(function(s){ var avail=Math.max(0, s.qty-(used[s.no.toUpperCase()]||0)), done=!!DV_DONE_ST[s.st], m=need[s.dw]!=null;
+      var q=(done && m)?Math.min(avail, left[s.dw]||0):0; if(done && m) left[s.dw]=(left[s.dw]||0)-q;
+      C.push({ no:s.no, dw:s.dw, dwRaw:s.dwRaw, pn:s.pn, st:s.st, avail:avail, q:q, on:q>0, done:done, m:m, toNo:toNo[s.dw]||"", need:m?need[s.dw]:null }); });
+    C.sort(function(a,b){ return (b.m-a.m) || (b.done-a.done) || a.no.localeCompare(b.no, undefined, { numeric:true }); });   // 같은 도번 → 다 만든 것 → 순번
+    var nd=C.filter(function(c){ return !c.done; }).length, nm=C.filter(function(c){ return c.m; }).length;
+    box.innerHTML='<div style="background:#FFFAEB;border:1px solid #FEDF89;border-radius:8px;padding:7px 10px;margin-bottom:8px;color:#93370D;line-height:1.5;">① 넘길 품목을 <b>체크</b> → ② <b>전용 수량</b>을 고치세요 (예: 3개 중 2개만 → 2) → ③ 줄마다 <b>받는 ORDER NO.</b>를 고르고 사유를 넣어 등록 (필요한 품목만 골라도 됩니다)'+(t?'':'<br><b>받는 쪽</b>을 넣으면 같은 도번 품목을 위로 올리고 필요한 수량을 자동으로 채웁니다')+'</div>'
+      +'<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap;"><button type="button" data-x="all" style="border:1px solid #D0D5DD;background:#fff;border-radius:7px;padding:3px 10px;cursor:pointer;">'+(t?'같은 도번 전체 선택':'전체 선택')+'</button><button type="button" data-x="none" style="border:1px solid #D0D5DD;background:#fff;border-radius:7px;padding:3px 10px;cursor:pointer;">전체 해제</button><span style="color:#667085;">'+E(f)+' 품목 '+C.length+'개'+(t?' · '+E(t)+'와 같은 도번 '+nm+'개':'')+(nd?' · 생산 중 '+nd+'개는 선택 불가':'')+'</span></div>'
+      +'<table style="width:100%;min-width:760px;table-layout:fixed;border-collapse:collapse;"><colgroup>'+[5,13,15,15,9,8,8,8,19].map(function(w){ return '<col style="width:'+w+'%;">'; }).join("")+'</colgroup><thead><tr>'+["","보낸 ORDER NO.","도번","품명","상태","남은 수량","받는 쪽 필요","전용 수량","받는 ORDER NO."].map(function(h){ return '<th style="padding:6px 3px;background:#344054;color:#fff;font-weight:800;">'+h+'</th>'; }).join("")+'</tr></thead><tbody>'
+      +C.map(function(c, i){ var ok=c.done && c.avail>0; return '<tr style="border-bottom:1px solid #EAECF0;'+(ok?'':'color:#98A2B3;')+(c.m && ok?'background:#F0F9FF;':'')+'"><td style="text-align:center;"><input type="checkbox" data-dvc="'+i+'"'+(c.on?' checked':'')+(ok?'':' disabled')+'></td>'
+        +'<td style="text-align:center;font-weight:700;">'+E(c.no)+'</td><td style="text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="'+E(c.dwRaw)+'">'+E(c.dwRaw||"-")+'</td><td style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="'+E(c.pn)+'">'+E(c.pn)+'</td>'
+        +'<td style="text-align:center;">'+E(c.st||"-")+(c.done?'':'<div style="font-size:10px;">생산 중 — 제외</div>')+'</td><td style="text-align:center;">'+c.avail+(c.avail<1&&c.done?'<div style="font-size:10px;">이미 전용</div>':'')+'</td><td style="text-align:center;">'+(c.need==null?'<span style="color:#D0D5DD;">-</span>':c.need)+'</td>'
+        +'<td style="text-align:center;"><input type="number" min="0" max="'+c.avail+'" data-dvq="'+i+'" value="'+c.q+'"'+(ok?'':' disabled')+' style="width:56px;padding:4px;border:1px solid #D0D5DD;border-radius:6px;text-align:center;"></td>'
+        +'<td style="text-align:center;">'+(t?dvTgtSel_(i, c):'<span style="color:#D0D5DD;">-</span>')+'</td></tr>'; }).join("")+'</tbody></table>';
     tot(); };
+  // [추가] 받는 ORDER NO.를 줄마다 직접 고름 — 같은 도번이 위, 다른 도번은 아래 (ORDER NO. 순번이 서로 달라도 됨)
+  var TG=[], dvTgtSel_=function(i, c){ var tg=TG.slice().sort(function(a,b){ return a.no.localeCompare(b.no, undefined, { numeric:true }); }), same=tg.filter(function(x){ return x.dw && x.dw===c.dw; }), oth=tg.filter(function(x){ return !(x.dw && x.dw===c.dw); });
+    var op=function(x){ return '<option value="'+E(x.no)+'"'+(x.no===c.toNo?' selected':'')+'>'+E(x.no)+' · '+E(x.dwRaw||"-")+' · '+E(x.st||"")+' '+x.qty+'개</option>'; };
+    return '<select data-dvt="'+i+'"'+(c.done && c.avail>0?'':' disabled')+' style="width:100%;max-width:100%;padding:3px;border:1px solid '+(c.toNo?'#D0D5DD':'#FDA29B')+';border-radius:6px;font-size:inherit;"><option value="">(고르기)</option>'
+      +(same.length?'<optgroup label="같은 도번">'+same.map(op).join("")+'</optgroup>':'')+(oth.length?'<optgroup label="다른 도번">'+oth.map(op).join("")+'</optgroup>':'')+'</select>'; };
   var tot=function(){ var n=0, q=0; C.forEach(function(c){ if(c.on && c.q>0){ n++; q+=c.q; } }); var el=ov.querySelector("#dv-tot"); if(el) el.innerHTML='선택 <b>'+n+'</b>품목 · <b>'+q+'</b>개'; };
   var tm=null; ["#dv-from","#dv-to"].forEach(function(s){ ov.querySelector(s).addEventListener("input", function(){ clearTimeout(tm); tm=setTimeout(build, 300); }); });
-  ov.addEventListener("change", function(e){ var a=e.target.getAttribute("data-dvc"), b=e.target.getAttribute("data-dvq");
+  ov.addEventListener("change", function(e){ var a=e.target.getAttribute("data-dvc"), b=e.target.getAttribute("data-dvq"), tq=e.target.getAttribute("data-dvt");
+    if(tq!=null){ C[+tq].toNo=e.target.value; e.target.style.borderColor=e.target.value?"#D0D5DD":"#FDA29B"; return; }
     if(a!=null){ C[+a].on=e.target.checked; if(C[+a].on && !C[+a].q){ C[+a].q=Math.min(C[+a].avail, C[+a].need||C[+a].avail); var qi=ov.querySelector('[data-dvq="'+a+'"]'); if(qi) qi.value=C[+a].q; } tot(); }
     if(b!=null){ var v=Math.max(0, Math.min(C[+b].avail, Math.floor(Number(e.target.value)||0))); e.target.value=v; C[+b].q=v; C[+b].on=v>0; var cb=ov.querySelector('[data-dvc="'+b+'"]'); if(cb) cb.checked=v>0; tot(); } });
   ov.addEventListener("click", function(e){ var x=e.target.getAttribute && e.target.getAttribute("data-x"); if(e.target===ov || x==="close"){ ov.remove(); return; }
-    if(x==="all" || x==="none"){ C.forEach(function(c, i){ if(!c.done || !c.avail) return; c.on=(x==="all"); if(c.on && !c.q) c.q=Math.min(c.avail, c.need||c.avail);
+    if(x==="all" || x==="none"){ var tt=ov.querySelector("#dv-to").value.trim(); C.forEach(function(c, i){ if(!c.done || !c.avail) return; if(x==="all" && tt && !c.m) return; c.on=(x==="all"); if(c.on && !c.q) c.q=Math.min(c.avail, c.need||c.avail);
       var cb=ov.querySelector('[data-dvc="'+i+'"]'), qi=ov.querySelector('[data-dvq="'+i+'"]'); if(cb) cb.checked=c.on; if(qi) qi.value=c.q; }); tot(); return; }
     if(x==="save"){ var f=ov.querySelector("#dv-from").value.trim().toUpperCase(), t=ov.querySelector("#dv-to").value.trim().toUpperCase(), reason=ov.querySelector("#dv-reason").value.trim(), req=ov.querySelector("#dv-req").value.trim(), date=ov.querySelector("#dv-date").value||insplistYmd_(new Date());
-      var sel=C.filter(function(c){ return c.on && c.q>0 && c.done; }); if(!sel.length){ alert("전용할 품목을 선택하세요."); return; }
+      if(!t){ alert("받는 쪽(실제 출하할 관리번호)을 넣어 주세요."); ov.querySelector("#dv-to").focus(); return; }
+      var sel=C.filter(function(c){ return c.on && c.q>0 && c.done; }); if(!sel.length){ alert("전용할 품목을 체크하고 전용 수량을 넣어 주세요."); return; }
+      var noTo=sel.filter(function(c){ return !c.toNo; }); if(noTo.length && !confirm("받는 ORDER NO.를 안 고른 품목이 "+noTo.length+"개 있습니다 ("+noTo.map(function(c){ return c.no; }).slice(0,5).join(", ")+").\n관리번호("+t+")만 기록하고 등록할까요?")) return;
       if(!reason){ alert("사유를 적어 주세요. (나중에 왜 부족한지 확인할 때 필요합니다)"); ov.querySelector("#dv-reason").focus(); return; }
       var d=new Date(), batch="DV-"+String(d.getFullYear()).slice(2)+("0"+(d.getMonth()+1)).slice(-2)+("0"+d.getDate()).slice(-2)+"-"+("0"+d.getHours()).slice(-2)+("0"+d.getMinutes()).slice(-2)+Math.random().toString(36).slice(2,4).toUpperCase(), by=(typeof cnWho_==="function"?cnWho_():"")||"";
       if(!confirm(f+" → "+t+"\n"+sel.length+"품목 · "+sel.reduce(function(s,c){ return s+c.q; },0)+"개를 전용으로 등록할까요?")) return;
