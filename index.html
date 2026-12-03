@@ -5852,7 +5852,7 @@ function mainRenderTable(data){
       <td>${dwgLink(r.oldDrawingNo)}</td>
       <td style="text-align:center;">${r.partName}</td><td>${r.qty}</td>
       <td class="${overdue?'cell-overdue':''}">${r.dueDate||''}${(typeof dclTag_==="function")?dclTag_(r.orderNo):''}${(typeof sdTagFor_==="function")?(sdTagFor_(r.orderNo)||(typeof sdTagDoneFor_==="function"?sdTagDoneFor_(r.orderNo):'')):''}</td>
-      <td>${r.shipDate||''}</td><td>${r.shipped||''}</td><td>${getCurrentProcessDisp_(r.orderNo)}</td>
+      <td>${r.shipDate||''}</td><td>${r.shipped||''}</td><td>${(typeof dvProcCell_==="function")?dvProcCell_(r.orderNo):getCurrentProcessDisp_(r.orderNo)}</td>
       <td class="${wDeliver>0?'cell-wait-hi':''}">${wDeliver}</td>
       <td class="${wIncoming>0?'cell-wait-hi':''}">${wIncoming}</td>
       <td class="${wMeasure>0?'cell-wait-hi':''}">${wMeasure}</td>
@@ -12267,10 +12267,18 @@ function getCurrentProcessDisp_(orderNo){
     if(typeof __cleanLoad!=="undefined" && __cleanLoad.state===0 && typeof cleanEnsureLoaded_==="function"){
       cleanEnsureLoaded_(function(){ try{ if(Object.keys(__cleanData.map||{}).length && typeof mainListRevealed!=="undefined" && mainListRevealed && typeof mainApplySearch==="function") mainApplySearch(); }catch(_){} }); }
     var d=(typeof cleanDatesFor_==="function")?cleanDatesFor_(orderNo):[];
-    if(d.length) return "세정납품 "+d.join(", ");
+    if(d.length) return dvProcTag_(orderNo, "세정납품 "+d.join(", "));
   }catch(_){}
-  return getCurrentProcess(orderNo);
+  return dvProcTag_(orderNo, getCurrentProcess(orderNo));
 }
+// [추가] MAIN 표 현재진행공정 칸: 전용 받은 표시(↩ 26-621 제품 2개)는 파란 굵은 글씨로, 원래 공정은 아랫줄에
+function dvProcCell_(no){ var p=getCurrentProcessDisp_(no)||"", E=(typeof qmsEsc_==="function")?qmsEsc_:function(x){ return String(x==null?"":x); };
+  var m=/^(↩[^·]*)(?:·\s*([\s\S]*))?$/.exec(p); if(!m) return E(p);
+  return '<span title="다른 관리번호 제품을 받아 출하 (전용) — 관리번호별 요약 › 전용 내역에서 확인" style="color:#175CD3;font-weight:800;white-space:nowrap;">'+E(m[1].trim())+'</span>'+(m[2]?'<br>'+E(m[2]):''); }
+// [추가] 전용(돌려 출하)으로 받은 ORDER NO.는 현재진행공정 앞에 "↩ 26-621 제품 2개" 표시 (MAIN·요약·인쇄·엑셀 공통)
+function dvProcTag_(no, p){ try{ if(typeof __dv==="undefined" || !__dv.list || !__dv.list.length) return p; var k=String(no||"").trim().toUpperCase(); if(!k) return p; var m={}, o=[];
+  __dv.list.forEach(function(r){ if(String(r.toNo||"").trim().toUpperCase()!==k) return; var f=String(r.from||"").trim()||String(r.fromNo||"").trim(); if(!(f in m)){ m[f]=0; o.push(f); } m[f]+=Number(r.qty)||0; });
+  if(!o.length) return p; var t="↩ "+o.map(function(f){ return f+" 제품 "+m[f]+"개"; }).join(", "); return p ? (t+" · "+p) : t; }catch(_){ return p; } }
 function buildProcessMap(rows){
   const map = {};
   rows.forEach(row=>{
@@ -15255,7 +15263,7 @@ function sdAutoDone_(ord){ var o=String(ord||"").trim(); if(!o) return false;
   try{ var md=(typeof mainData!=="undefined"&&mainData)||[]; if(__sdShip.ref!==md || __sdShip.len!==md.length){ var m={}; md.forEach(function(r){ var k=String(r.orderNo||"").trim(); if(k && String(r.shipped||"").trim()==="납품완료") m[k]=true; }); __sdShip={ ref:md, len:md.length, map:m }; }
     return !!__sdShip.map[o]; }catch(_){ return false; } }
 // [추가] MAIN 현재진행공정이 "세정"(코미코 세정LIST의 세정납품 포함)이면 자동 완료
-function sdWashDone_(ord){ var o=String(ord||"").trim(); if(!o) return false; try{ var p=(typeof getCurrentProcessDisp_==="function")?getCurrentProcessDisp_(o):((typeof getCurrentProcess==="function")?getCurrentProcess(o):""); return /^\s*세정/.test(String(p||"")); }catch(_){ return false; } }
+function sdWashDone_(ord){ var o=String(ord||"").trim(); if(!o) return false; try{ var p=(typeof getCurrentProcessDisp_==="function")?getCurrentProcessDisp_(o):((typeof getCurrentProcess==="function")?getCurrentProcess(o):""); return /^\s*세정/.test(String(p||"").replace(/^↩[^·]*·\s*/,"")); }catch(_){ return false; } }   // [수정] 전용 표시(↩ …) 뒤의 공정으로 판단
 // [수정] 세정(현재진행공정·세정LIST)은 ORDER 단위라 수량을 모름 → 한 ORDER가 여러 줄로 나뉜 경우(부분 출고)엔 세정 자동 완료를 쓰지 않음
 //   (예: 22개 중 10개만 세정 나가도 10/23·11/20 두 줄이 다 '세정 완료'로 보이던 문제) — 나뉜 줄은 재고 출고·출하 분출 수량 기준 자동 완료(sdAutoOut_) 또는 직접 체크
 function sdSplit_(ord){ var o=String(ord||"").trim(); if(!o || typeof __sd==="undefined" || !__sd.items) return false; var n=0; for(var i=0;i<__sd.items.length;i++){ var y=__sd.items[i]; if(y && !y.del && String(y.ord||"").trim()===o && ++n>1) return true; } return false; }
