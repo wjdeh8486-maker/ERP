@@ -6165,7 +6165,7 @@ function dvSave_(recs){ var loc=dvLocal_(), now=Date.now(); recs.forEach(functio
 // [추가] ORDER NO.별 전용 수량 (상태 계산용 · 삭제한 묶음 제외 · 보충 여부와 관계없이 — 보충한 제품은 재고/출고로 다시 잡힘)
 var __dvAdj=null, __dvIn=null; function dvShipAdj_(no){ if(!__dv.list || !__dv.list.length) return 0; if(!__dvAdj){ __dvAdj={}; __dvIn={}; __dv.list.forEach(function(r){ var k=String(r.fromNo||"").trim().toUpperCase(), t=String(r.toNo||"").trim().toUpperCase(), q=Number(r.qty)||0; if(k) __dvAdj[k]=(__dvAdj[k]||0)+q; if(t) __dvIn[t]=(__dvIn[t]||0)+q; }); } return __dvAdj[String(no||"").trim().toUpperCase()]||0; }
 function dvShipIn_(no){ if(!__dv.list || !__dv.list.length) return 0; if(!__dvIn) dvShipAdj_(""); return (__dvIn||{})[String(no||"").trim().toUpperCase()]||0; }   // [추가] 받는 ORDER NO.로 전용 받은 수량 (출고로 침)
-function dvStatusRefresh_(){ __dvAdj=null; __dvIn=null; try{ if(typeof markMainStatusDirty==="function") markMainStatusDirty(); }catch(_){} try{ if(typeof __rowStatus!=="undefined") __rowStatus=new WeakMap(); }catch(_){} try{ if(typeof refreshActiveViewAfterData==="function") refreshActiveViewAfterData(); }catch(_){} }
+function dvStatusRefresh_(){ __dvAdj=null; __dvIn=null; try{ if(typeof markMainStatusDirty==="function") markMainStatusDirty(); }catch(_){} try{ if(typeof __rowStatus!=="undefined") __rowStatus=new WeakMap(); }catch(_){} try{ if(typeof refreshActiveViewAfterData==="function") refreshActiveViewAfterData(); }catch(_){} try{ var av=document.querySelector(".view.active"); if(av && av.id==="view-insplist" && typeof renderInspList==="function") renderInspList(); }catch(_){} }   /* [추가] 검수LIST 비고 전용 표시도 다시 그림 */
 setTimeout(function(){ try{ dvLoad_(); }catch(_){} }, 4000);   // [추가] 앱 시작 때 전용 기록을 읽어 MAIN 상태에도 반영
 function dvOf_(base){ var o={ out:[], inn:[] }; (__dv.list||[]).forEach(function(r){ if(r.from===base) o.out.push(r); if(r.to===base) o.inn.push(r); }); return o; }
 function dvSum_(L){ var q=0, n=0, todo=0, to={}; L.forEach(function(r){ q+=Number(r.qty)||0; n++; if(!r.refill) todo++; to[r.to]=1; }); return { q:q, n:n, todo:todo, to:Object.keys(to) }; }
@@ -6931,7 +6931,7 @@ else if(stockQty>0){
 }
     return { orderNo:orderNo, project:project, vendorName:String(m.vendorName||""), name:name, qty:qty, done:done, lack:lack, sn:(function(){ var L=insplistSnLabel_(orderNo, iv, shipRows, sns), U=(__inspUsedOrders[orderNo]===true && __inspUsedSn[orderNo])||[]; U.forEach(function(x){ var xd=String(x).replace(/\D/g,""); if(xd && !L.some(function(y){ return String(y).replace(/\D/g,"").slice(-xd.length)===xd; })) L.push(x); }); return L.join(", "); })(),
              status:m.status||"", oldDraw:m.oldDrawingNo||"", due:m.dueDate||"", loc:(locMap[partNo]||""),
-             partNo:partNo, stockQty:stockQty, lastLoc:lastLoc, used:used, note:note,
+             partNo:partNo, stockQty:stockQty, lastLoc:lastLoc, used:used, note:note, dvNote:((typeof dvNoteText_==="function")?dvNoteText_(orderNo):""),   /* [추가] 전용 표시 */
              overDays:(__od?(function(){ var b=__odBase(m); return b?insplistOverDays_(b.d, __odToday):0; })():0), odSrc:(__od?(function(){ var b=__odBase(m); return b?b:null; })():null) };
   }).filter(function(r){
     if(__od) return r.lack>0 && r.note!=="선출고" && !!String(r.oldDraw||"").trim();   // 납기지연 모드: 미완료만 (선출고 처리분 제외) · [추가] 기존도번 없는 줄 제외
@@ -7127,6 +7127,7 @@ else if(r.note==="재고사용"){
 }
 else if(r.note && r.note.charAt(0)==="X"){ noteHtml='<span style="color:#B0662A;font-weight:700;" title="위치 미지정 · 재고 보유중">'+qcEsc(r.note)+'</span>'; }
       else if(r.note){ noteHtml='<span style="color:#0B5CAB;font-weight:600;">📍'+qcEsc(r.note)+'</span>'; }
+      if(r.dvNote) noteHtml=(noteHtml?noteHtml+'<br>':'')+r.dvNote.split(" / ").map(function(x){ return '<span title="전용(돌려 출하) — 관리번호별 요약 › 전용 내역" style="color:'+(x.charAt(0)==="↪"?"#B42318":"#175CD3")+';font-weight:800;white-space:nowrap;">'+qcEsc(x)+'</span>'; }).join('<br>');   // [추가] 전용 표시
       return '<tr>'
         +'<td style="'+td+'text-align:center;"><input type="checkbox" class="insplist-chk" data-order="'+qcEsc(r.orderNo)+'" data-part="'+qcEsc(r.partNo)+'" data-draw="'+qcEsc(r.oldDraw)+'" style="width:15px;height:15px;cursor:pointer;"></td>'
         +'<td style="'+td+'text-align:center;font-weight:700;">'+qcEsc(r.orderNo)+'</td>'
@@ -11306,7 +11307,7 @@ function insplistPrint_(){
       +'<td>'+qcEsc(r.orderNo)+'</td><td>'+qcEsc(r.project)+'</td><td>'+qcEsc(r.vendorName||"")+'</td>'
       +'<td>'+qcEsc(r.oldDraw)+'</td><td>'+qcEsc(r.name)+'</td><td>'+r.qty+'</td>'
       +'<td>'+r.done+'</td><td style="color:'+lc+';font-weight:800;">'+r.lack+'</td>'
-      +'<td>'+qcEsc(r.sn)+'</td><td>'+qcEsc(r.due)+'</td><td>'+qcEsc(r.note||"")+'</td></tr>';
+      +'<td>'+qcEsc(r.sn)+'</td><td>'+qcEsc(r.due)+'</td><td>'+qcEsc([r.note||"", r.dvNote||""].filter(Boolean).join(" / "))+'</td></tr>';
   }).join("");
   var win=qmsPrintWin_(); if(!win) return;
   win.document.write('<html><head><title>검수LIST</title><meta charset="utf-8">'
@@ -11368,7 +11369,7 @@ function insplistExcel_(){
   if(!rows.length){ alert("다운로드할 항목이 없습니다."); return; }
   var onlyLack=qlistState_("insplist")==="lack", onlyDone=qlistState_("insplist")==="done";
   var aoa=[["ORDER NO.","PROJECT NO.","외주발주(납품처)","기존도번","품명","수량","완료","부족","S/N","최종납기","비고"]];
-  rows.forEach(function(r){ aoa.push([r.orderNo, r.project, r.vendorName||"", r.oldDraw, r.name, r.qty, r.done, r.lack, r.sn, r.due, r.note||""]); });
+  rows.forEach(function(r){ aoa.push([r.orderNo, r.project, r.vendorName||"", r.oldDraw, r.name, r.qty, r.done, r.lack, r.sn, r.due, [r.note||"", r.dvNote||""].filter(Boolean).join(" / ")]); });
   var ws=XLSX.utils.aoa_to_sheet(aoa);
   ws["!cols"]=[{wch:11},{wch:16},{wch:18},{wch:14},{wch:30},{wch:5},{wch:5},{wch:5},{wch:26},{wch:12},{wch:16}];
   ws["!margins"]={left:0.3,right:0.3,top:0.4,bottom:0.4,header:0.2,footer:0.2};
@@ -12271,6 +12272,11 @@ function getCurrentProcessDisp_(orderNo){
   }catch(_){}
   return dvProcTag_(orderNo, getCurrentProcess(orderNo));
 }
+// [추가] 검수LIST 비고용 전용 문구: 받은 ORDER NO. "↩ 26-621 제품 2개" · 보낸 ORDER NO. "↪ 26-667로 2개 전용"
+function dvNoteText_(no){ try{ if(typeof __dv==="undefined" || !__dv.list || !__dv.list.length) return ""; var k=String(no||"").trim().toUpperCase(); if(!k) return ""; var fi={}, fo=[], ti={}, to=[];
+  __dv.list.forEach(function(r){ var q=Number(r.qty)||0; if(String(r.toNo||"").trim().toUpperCase()===k){ var f=String(r.from||"").trim()||String(r.fromNo||"").trim(); if(!(f in fi)){ fi[f]=0; fo.push(f); } fi[f]+=q; }
+    if(String(r.fromNo||"").trim().toUpperCase()===k){ var t=String(r.toNo||"").trim()||String(r.to||"").trim(); if(!(t in ti)){ ti[t]=0; to.push(t); } ti[t]+=q; } });
+  var a=[]; if(fo.length) a.push("↩ "+fo.map(function(f){ return f+" 제품 "+fi[f]+"개"; }).join(", ")); if(to.length) a.push("↪ "+to.map(function(t){ return t+"로 "+ti[t]+"개 전용"; }).join(", ")); return a.join(" / "); }catch(_){ return ""; } }
 // [추가] MAIN 표 현재진행공정 칸: 전용 받은 표시(↩ 26-621 제품 2개)는 파란 굵은 글씨로, 원래 공정은 아랫줄에
 function dvProcCell_(no){ var p=getCurrentProcessDisp_(no)||"", E=(typeof qmsEsc_==="function")?qmsEsc_:function(x){ return String(x==null?"":x); };
   var m=/^(↩[^·]*)(?:·\s*([\s\S]*))?$/.exec(p); if(!m) return E(p);
