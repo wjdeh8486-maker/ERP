@@ -5786,8 +5786,10 @@ function dupOrdAllocBuild_(){
 function computeStockPreShip(r){
   if(typeof invData === "undefined") return 0;
   rebuildStockPreShipMapIfNeeded();
-  try{ dupOrdAllocBuild_(); if(__dupOrdAlloc && __dupOrdAlloc.has(r)) return __dupOrdAlloc.get(r); }catch(_){}
-  return stockPreShipMap[r.orderNo] || 0;
+  var v=0; try{ dupOrdAllocBuild_(); if(__dupOrdAlloc && __dupOrdAlloc.has(r)) v=__dupOrdAlloc.get(r); else v=stockPreShipMap[r.orderNo] || 0; }catch(_){ v=stockPreShipMap[r.orderNo] || 0; }
+  // [추가] ↪ 전용: 이 ORDER NO.로 출고 잡힌 수량 중 다른 관리번호로 돌려 출하한 만큼 뺌 → 남은 수량은 다시 생산/재고로 (MAIN·요약 등 모든 상태 계산에 적용)
+  try{ if(typeof dvShipAdj_==="function"){ var dq=dvShipAdj_(r.orderNo), di=dvShipIn_(r.orderNo); if(dq>0 || di>0) v=Math.max(0, (Number(v)||0)-dq+di); } }catch(_){}   // [추가] 받는 ORDER NO.는 전용 받은 수량만큼 출고로
+  return v;
 }
 function mainRenderStats(data){
   // 상태(생산/재고/출고/...) 계산은 mainData 전체 x invData 전체를 훑는 무거운 연산이라,
@@ -6156,10 +6158,15 @@ function dvLoad_(cb){ if(cb) __dv.wait.push(cb); if(__dv.loading) return; __dv.l
     if(map){ __dv.err=""; Object.keys(loc).forEach(function(k){ if(!map[k] || (Number(map[k].ts)||0)<(Number(loc[k].ts)||0)) map[k]=loc[k]; else delete loc[k]; }); dvLocalSave_(loc); }   // 서버에 반영된 건 이 PC 임시 저장에서 지움
     else { __dv.err="전용 기록 공유 읽기가 안 됩니다 (GS에 DIVERT_Master 등록·배포 필요) — 이 PC에서 등록한 것만 보입니다"; map=loc; }
     __dv.list=Object.keys(map).map(function(k){ var r=map[k]; r.id=r.id||k; r.qty=Number(r.qty)||0; return r; }).filter(function(r){ return !r.del; });
-    var w=__dv.wait; __dv.wait=[]; w.forEach(function(f){ try{ f(); }catch(_){} }); }, { json:true }); }
+    var w=__dv.wait; __dv.wait=[]; if(__dv.list.length) dvStatusRefresh_(); w.forEach(function(f){ try{ f(); }catch(_){} }); }, { json:true }); }
 function dvSave_(recs){ var loc=dvLocal_(), now=Date.now(); recs.forEach(function(r){ r.ts=now; loc[r.id]=r; }); dvLocalSave_(loc);
-  var m={}; (__dv.list||[]).forEach(function(r){ m[r.id]=r; }); recs.forEach(function(r){ if(r.del) delete m[r.id]; else m[r.id]=r; }); __dv.list=Object.keys(m).map(function(k){ return m[k]; });
+  var m={}; (__dv.list||[]).forEach(function(r){ m[r.id]=r; }); recs.forEach(function(r){ if(r.del) delete m[r.id]; else m[r.id]=r; }); __dv.list=Object.keys(m).map(function(k){ return m[k]; }); dvStatusRefresh_();
   return qmsRowPost_(DV_TAB, DV_COLS, recs, { json:true }); }
+// [추가] ORDER NO.별 전용 수량 (상태 계산용 · 삭제한 묶음 제외 · 보충 여부와 관계없이 — 보충한 제품은 재고/출고로 다시 잡힘)
+var __dvAdj=null, __dvIn=null; function dvShipAdj_(no){ if(!__dv.list || !__dv.list.length) return 0; if(!__dvAdj){ __dvAdj={}; __dvIn={}; __dv.list.forEach(function(r){ var k=String(r.fromNo||"").trim().toUpperCase(), t=String(r.toNo||"").trim().toUpperCase(), q=Number(r.qty)||0; if(k) __dvAdj[k]=(__dvAdj[k]||0)+q; if(t) __dvIn[t]=(__dvIn[t]||0)+q; }); } return __dvAdj[String(no||"").trim().toUpperCase()]||0; }
+function dvShipIn_(no){ if(!__dv.list || !__dv.list.length) return 0; if(!__dvIn) dvShipAdj_(""); return (__dvIn||{})[String(no||"").trim().toUpperCase()]||0; }   // [추가] 받는 ORDER NO.로 전용 받은 수량 (출고로 침)
+function dvStatusRefresh_(){ __dvAdj=null; __dvIn=null; try{ if(typeof markMainStatusDirty==="function") markMainStatusDirty(); }catch(_){} try{ if(typeof __rowStatus!=="undefined") __rowStatus=new WeakMap(); }catch(_){} try{ if(typeof refreshActiveViewAfterData==="function") refreshActiveViewAfterData(); }catch(_){} }
+setTimeout(function(){ try{ dvLoad_(); }catch(_){} }, 4000);   // [추가] 앱 시작 때 전용 기록을 읽어 MAIN 상태에도 반영
 function dvOf_(base){ var o={ out:[], inn:[] }; (__dv.list||[]).forEach(function(r){ if(r.from===base) o.out.push(r); if(r.to===base) o.inn.push(r); }); return o; }
 function dvSum_(L){ var q=0, n=0, todo=0, to={}; L.forEach(function(r){ q+=Number(r.qty)||0; n++; if(!r.refill) todo++; to[r.to]=1; }); return { q:q, n:n, todo:todo, to:Object.keys(to) }; }
 // 관리번호 칸 아래 작은 표시 (보낸 쪽 ↪ · 받은 쪽 ↩)
