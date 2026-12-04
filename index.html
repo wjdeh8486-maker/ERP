@@ -32506,7 +32506,8 @@ function insRender(){
       }
       tds+='<td style="border:1px solid #E6EBF2;padding:2px 4px;min-width:'+(c.w*6)+'px;">'+cell+'</td>';
     });
-    tds+='<td style="border:1px solid #E6EBF2;text-align:center;white-space:nowrap;"><button type="button" class="insrep-edit" data-ri="'+ri+'" style="border:none;background:transparent;color:#0B5CAB;cursor:pointer;font-size:14px;margin-right:2px;">✏️</button><button type="button" class="insrep-del" data-ri="'+ri+'" style="border:none;background:transparent;color:#C0392B;cursor:pointer;font-size:14px;">✕</button></td>';
+    var __pd=(!String(row.actDate||"").trim())?insRowDefect_(insType,row):null;   // [추가] 부적합 2개 이상 · 미조치 → ✂ 부분 조치
+    tds+='<td style="border:1px solid #E6EBF2;text-align:center;white-space:nowrap;">'+((__pd && __pd.qty>=2)?'<button type="button" class="insrep-part" data-ri="'+ri+'" title="부분 조치 — 부적합 '+__pd.qty+'개 중 일부만 조치(재검사 합격 등)됐을 때: 조치분은 종결, 남은 수량은 새 행으로 계속 이월" style="border:1px solid #F0C48A;background:#FFF7E6;color:#B45309;border-radius:6px;cursor:pointer;font-size:12px;font-weight:800;padding:2px 6px;margin-right:3px;">✂ 부분</button>':'')+'<button type="button" class="insrep-edit" data-ri="'+ri+'" style="border:none;background:transparent;color:#0B5CAB;cursor:pointer;font-size:14px;margin-right:2px;">✏️</button><button type="button" class="insrep-del" data-ri="'+ri+'" style="border:none;background:transparent;color:#C0392B;cursor:pointer;font-size:14px;">✕</button></td>';
     var __dup=__rowIsDup(row);
     var __over=(insType==="shipping" && __rowOutOver[ri]);
     var __tapPin=__tapPinNeed[ri];
@@ -32688,6 +32689,7 @@ function insRender(){
       el.querySelectorAll(".ins-sn-ocr").forEach(function(ic){ ic.addEventListener("click",function(e){ e.stopPropagation(); window.__snOcrRi=+ic.getAttribute("data-ri"); f.click(); }); });
     })();
     el.querySelectorAll(".insrep-edit").forEach(function(b){ b.addEventListener("click",function(){ insOpenForm(+b.getAttribute("data-ri")); }); });
+    el.querySelectorAll(".insrep-part").forEach(function(b){ b.addEventListener("click",function(){ insPartActOpen_(+b.getAttribute("data-ri")); }); });   // [추가] ✂ 부분 조치
     var __sab=document.getElementById("insrep-showAllBtn"); if(__sab) __sab.addEventListener("click",function(){ insShowAllRows=true; insRender(); });
     var __srb=document.getElementById("insrep-showRecentBtn"); if(__srb) __srb.addEventListener("click",function(){ insShowAllRows=false; insRender(); });
 }
@@ -35892,6 +35894,70 @@ function insNoSnKey_(r, typeKey){ if(!r) return ""; var dw=insNormDraw_(r.draw),
   var nn=function(v){ return String(v==null?"":v).replace(/\s+/g,"").toUpperCase(); };
   ex+="|"+nn(r.outNo)+"|"+nn(r.note)+"|"+nn(r.vendor||r.client||"");
   return dw+"|"+dt+"|"+c+"|"+ex; }
+// [추가] ✂ 부분 조치 — 부적합 2개 이상인데 일부만 조치(재검사 합격 등)된 경우 행을 나눔
+//   조치된 수량 → 이 행(조치완료일 기록 = 종결) · 남은 수량 → 바로 아래 새 행(조치완료일 빈칸 = 계속 이월)
+//   S/N은 고른 대로 나누고, 검사수(치수 부적합은 치수검사수 · 기능부적합은 기능검사수)도 남은 수량만큼 새 행으로 옮김 → 중복·수량 경고 없음
+function insPartActOpen_(ri){
+  var rows=insState[insType]&&insState[insType].rows, row=rows&&rows[ri]; if(!row) return;
+  var d=insRowDefect_(insType,row); if(!d || d.qty<2){ alert("부적합이 2개 이상인 행만 나눌 수 있습니다."); return; }
+  if(String(row.actDate||"").trim()){ alert("이미 조치완료일이 있는 행입니다."); return; }
+  var map=insDefectLabelMap(insType), keys=Object.keys(row).filter(function(k){ return insIsDefectKey_(k) && (Number(row[k])||0)>0; });
+  var sns=(typeof insSnFull_==="function")?insSnFull_(row.sn):[], E=insEsc, today=(typeof insToday_==="function")?insToday_():"";
+  var old=document.getElementById("insPart-ov"); if(old) old.remove();
+  var ov=document.createElement("div"); ov.id="insPart-ov";
+  ov.style.cssText="position:fixed;inset:0;z-index:99995;background:rgba(15,23,42,0.55);display:flex;align-items:center;justify-content:center;padding:12px;";
+  var inp="width:100%;box-sizing:border-box;border:1px solid #C9D3E0;border-radius:8px;padding:8px 10px;font-size:14px;";
+  ov.innerHTML='<div style="background:#fff;width:100%;max-width:520px;max-height:92vh;overflow:auto;border-radius:14px;box-shadow:0 16px 50px rgba(0,0,0,0.35);">'
+    +'<div style="background:#1F2A44;color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;"><b style="font-size:15px;">✂ 부분 조치 — '+E(row.draw||"")+'</b><button type="button" data-x="close" style="background:transparent;border:none;color:#fff;font-size:20px;cursor:pointer;">✕</button></div>'
+    +'<div style="padding:14px 16px;font-size:13px;color:#26324A;line-height:1.6;">'
+    +'<div style="margin-bottom:10px;color:#5A6478;">'+E(String(row.insDate||"").slice(0,10))+' 검사 · 부적합 <b style="color:#B42318;">'+d.qty+'개</b> 중 조치(재검사 합격 등)가 끝난 수량을 넣으세요.<br>조치된 만큼은 <b>이 행에서 종결</b>, 남은 수량은 <b>아래 새 행으로 계속 이월</b>됩니다.</div>'
+    +'<table style="width:100%;border-collapse:collapse;margin-bottom:10px;"><thead><tr style="background:#F0F4F8;"><th style="padding:6px;border:1px solid #E1E8F0;text-align:left;">부적합</th><th style="padding:6px;border:1px solid #E1E8F0;">발생</th><th style="padding:6px;border:1px solid #E1E8F0;">조치 완료</th></tr></thead><tbody>'
+    +keys.map(function(k){ var n=Number(row[k])||0; return '<tr><td style="padding:6px;border:1px solid #E1E8F0;">'+E(map[k]||k)+'</td><td style="padding:6px;border:1px solid #E1E8F0;text-align:center;font-weight:700;">'+n+'</td><td style="padding:4px 6px;border:1px solid #E1E8F0;"><input type="number" min="0" max="'+n+'" step="1" data-pk="'+E(k)+'" value="0" style="'+inp+'text-align:center;padding:6px;"></td></tr>'; }).join("")
+    +'</tbody></table>'
+    +(sns.length>=2?'<div style="margin-bottom:10px;"><div style="font-weight:700;margin-bottom:4px;">조치 완료된 S/N <span style="font-weight:400;color:#8A93A6;">(체크한 S/N은 이 행, 나머지는 새 행)</span></div><div style="display:flex;flex-wrap:wrap;gap:6px;">'
+      +sns.map(function(s){ return '<label style="display:inline-flex;align-items:center;gap:5px;border:1px solid #C9D3E0;border-radius:8px;padding:6px 10px;cursor:pointer;white-space:nowrap;"><input type="checkbox" data-psn="'+E(s)+'" style="width:18px;height:18px;margin:0;">'+E((/10768/.test(String(row.sn||"")) && /^\d+$/.test(s))?"10768-"+s:s)+'</label>'; }).join("")+'</div></div>':'')
+    +'<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:6px;"><label style="flex:1;min-width:150px;"><div style="font-weight:700;">조치완료일</div><input type="date" id="insPart-date" value="'+E(today)+'" style="'+inp+'"></label>'
+    +'<label style="flex:2;min-width:200px;"><div style="font-weight:700;">조치내용</div><input type="text" id="insPart-act" placeholder="예: 재검사 합격" value="재검사 합격" style="'+inp+'"></label></div>'
+    +'<div id="insPart-msg" style="min-height:20px;color:#B42318;font-weight:700;margin:6px 0;"></div>'
+    +'<div style="text-align:right;"><button type="button" data-x="close" style="border:1px solid #C9D3E0;background:#fff;border-radius:8px;padding:9px 14px;font-weight:700;cursor:pointer;margin-right:6px;">취소</button><button type="button" data-x="ok" style="border:none;background:#0B5CAB;color:#fff;border-radius:8px;padding:9px 16px;font-weight:800;cursor:pointer;">✂ 나누기</button></div>'
+    +'</div></div>';
+  document.body.appendChild(ov);
+  var msg=ov.querySelector("#insPart-msg");
+  var read=function(){ var res={}, tot=0; ov.querySelectorAll("[data-pk]").forEach(function(el){ var k=el.getAttribute("data-pk"), n=Number(row[k])||0, v=Math.floor(Number(el.value)||0); v=Math.max(0, Math.min(n, v)); res[k]=v; tot+=v; }); return { res:res, tot:tot }; };
+  var check=function(){ var r=read(), ck=ov.querySelectorAll("[data-psn]:checked").length;
+    msg.style.color="#B42318";
+    if(r.tot<=0) msg.textContent="조치 완료 수량을 1개 이상 넣으세요.";
+    else if(r.tot>=d.qty) msg.textContent="전부 조치됐으면 나누지 말고 이 행의 조치완료일만 넣으세요.";
+    else if(sns.length>=2 && ck===0) msg.textContent="조치 완료된 S/N을 체크하세요.";
+    else if(sns.length>=2 && ck===sns.length) msg.textContent="남은 부적합의 S/N도 남겨야 합니다 (전부 체크됨).";
+    else { msg.style.color="#1E7A46"; msg.textContent="종결 "+r.tot+"개 · 계속 이월 "+(d.qty-r.tot)+"개"; return r; }
+    return null; };
+  ov.addEventListener("input", check); ov.addEventListener("change", check);
+  ov.addEventListener("click", function(e){ var x=e.target.getAttribute && e.target.getAttribute("data-x"); if(e.target===ov || x==="close"){ ov.remove(); return; } if(x!=="ok") return;
+    var r=check(); if(!r) return;
+    var dt=String(ov.querySelector("#insPart-date").value||"").trim(); if(!dt){ msg.style.color="#B42318"; msg.textContent="조치완료일을 넣으세요."; return; }
+    var act=String(ov.querySelector("#insPart-act").value||"").trim();
+    var rest=JSON.parse(JSON.stringify(row)); rest._id=insRowId_(); delete rest.__genId;
+    // 수량 나누기: 남은 부적합 → 새 행 · 그만큼 검사수도 새 행으로
+    var mv={ insCnt:0, fnCnt:0 };
+    keys.forEach(function(k){ var n=Number(row[k])||0, done=r.res[k]||0, left=n-done; row[k]=done||""; rest[k]=left||""; if(k==="fnBad") mv.fnCnt+=left; else mv.insCnt+=left; });
+    Object.keys(rest).forEach(function(k){ if(insIsDefectKey_(k) && keys.indexOf(k)<0) rest[k]=""; });
+    ["inQty","goodCnt","fnGood"].forEach(function(k){ if(k in rest) rest[k]=""; });
+    ["insCnt","fnCnt"].forEach(function(k){ if(!(k in row) || !mv[k]) { if(k in rest) rest[k]=""; return; } var c=Number(row[k])||0, m=Math.min(c, mv[k]); row[k]=String(c-m); rest[k]=String(m); });
+    if(sns.length>=2){ var on=[], off=[]; ov.querySelectorAll("[data-psn]").forEach(function(el){ (el.checked?on:off).push(el.getAttribute("data-psn")); });
+      var co=/10768/.test(String(row.sn||"")), fx=function(x){ return (co && /^\d+$/.test(x))?"10768-"+x:x; };   // 회사번호(10768-)는 비교용으로 빠져 있음 → 되붙임
+      row.sn=on.map(fx).join(","); rest.sn=off.map(fx).join(","); }
+    var tag=dt.slice(5).replace("-","/");
+    row.actDate=dt; row.act=[String(row.act||"").trim(), act].filter(Boolean).join(" / ");
+    rest.actDate=""; rest.act=""; rest.note=[String(rest.note||"").trim(), "부분조치 잔여("+d.qty+"개 중 "+r.tot+"개 "+tag+" 조치)"].filter(Boolean).join(" · ");
+    rows.splice(ri+1, 0, rest);
+    try{ if(window.__insDupCache&&window.__insDupCache[insType]) insDupRecalc_(insType); }catch(_){}
+    ov.remove(); insRender(); insSaveLocal();
+    try{ if(typeof insUpdateUnrBadge==="function") insUpdateUnrBadge(); }catch(_){}
+    try{ if(typeof insSetStatus==="function") insSetStatus("✂ 부분 조치 — 종결 "+r.tot+"개 · 이월 "+(d.qty-r.tot)+"개 (☁ 공유저장을 눌러 주세요)"); }catch(_){}
+  });
+  check();
+}
 function insIsReinsp_(r){ return !!(r && /재검사|재입고/.test(String(r.note||""))); }
 // [추가] 폐기 후 같은 각인(S/N)으로 재제작 — 치수 조치내용·비고에 '폐기'가 있는 행이 있으면, 그 날짜까지의 기록은 '폐기된 제품', 이후 기록은 '재제작품'으로 나눠 중복 판정
 //   수입·측정·출하 모든 검사일보(시트 사본 + 이 PC 행)에서 폐기 기록을 모아 씀 → 측정에서 폐기했으면 수입검사 중복도 같이 풀림
