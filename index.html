@@ -5781,6 +5781,14 @@ function dupOrdAllocBuild_(){
   Object.keys(by).forEach(function(o){ var L=by[o]; if(L.length<2) return;
     L=L.map(function(r,i){ return { r:r, i:i, pre:/선\s*진행|선\s*발주/.test(String(r.prpo||r.po||"")) }; }).sort(function(a,b){ return (b.pre-a.pre) || (a.i-b.i); });
     var rem=(stockPreShipMap&&stockPreShipMap[o])||0;
+    // [수정] 납품일자가 있는 줄은 그 날짜 이전(같은 날 포함) 출고만 받음 → 이미 납품 끝난 줄이 그 뒤 출고를 가져가지 않게 (예: 10/22 납품 줄이 11월 출고를 가져가던 문제)
+    var S=L.filter(function(e){ return String(e.r.shipDate||"").slice(0,10); });
+    if(S.length && S.length<L.length){
+      var O=[]; (invData||[]).forEach(function(iv){ if(String(iv.ctrlNo||"")!==o) return; var q=Number(iv.outQty)||0; if(q) O.push({ d:String(iv.outDate||"").slice(0,10), q:q }); });
+      O.sort(function(x,y){ return x.d.localeCompare(y.d); });
+      S.slice().sort(function(x,y){ return String(x.r.shipDate).localeCompare(String(y.r.shipDate)); }).forEach(function(e){ var sd=String(e.r.shipDate).slice(0,10), q=Number(e.r.qty)||0, t=0;
+        O.forEach(function(x){ if(x.q<=0 || t>=q || (x.d && x.d>sd)) return; var g=Math.min(x.q, q-t); t+=g; x.q-=g; }); __dupOrdAlloc.set(e.r, t); rem-=t; });
+      L=L.filter(function(e){ return S.indexOf(e)<0; }); rem=Math.max(0, rem); }
     L.forEach(function(e, k){ var q=Number(e.r.qty)||0, take=(k===L.length-1)?rem:Math.min(q, rem); __dupOrdAlloc.set(e.r, Math.max(0,take)); rem-=Math.max(0,take); }); });
 }
 function computeStockPreShip(r){
