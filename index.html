@@ -5781,14 +5781,6 @@ function dupOrdAllocBuild_(){
   Object.keys(by).forEach(function(o){ var L=by[o]; if(L.length<2) return;
     L=L.map(function(r,i){ return { r:r, i:i, pre:/선\s*진행|선\s*발주/.test(String(r.prpo||r.po||"")) }; }).sort(function(a,b){ return (b.pre-a.pre) || (a.i-b.i); });
     var rem=(stockPreShipMap&&stockPreShipMap[o])||0;
-    // [수정] 납품일자가 있는 줄은 그 날짜 이전(같은 날 포함) 출고만 받음 → 이미 납품 끝난 줄이 그 뒤 출고를 가져가지 않게 (예: 10/22 납품 줄이 11월 출고를 가져가던 문제)
-    var S=L.filter(function(e){ return String(e.r.shipDate||"").slice(0,10); });
-    if(S.length && S.length<L.length){
-      var O=[]; (invData||[]).forEach(function(iv){ if(String(iv.ctrlNo||"")!==o) return; var q=Number(iv.outQty)||0; if(q) O.push({ d:String(iv.outDate||"").slice(0,10), q:q }); });
-      O.sort(function(x,y){ return x.d.localeCompare(y.d); });
-      S.slice().sort(function(x,y){ return String(x.r.shipDate).localeCompare(String(y.r.shipDate)); }).forEach(function(e){ var sd=String(e.r.shipDate).slice(0,10), q=Number(e.r.qty)||0, t=0;
-        O.forEach(function(x){ if(x.q<=0 || t>=q || (x.d && x.d>sd)) return; var g=Math.min(x.q, q-t); t+=g; x.q-=g; }); __dupOrdAlloc.set(e.r, t); rem-=t; });
-      L=L.filter(function(e){ return S.indexOf(e)<0; }); rem=Math.max(0, rem); }
     L.forEach(function(e, k){ var q=Number(e.r.qty)||0, take=(k===L.length-1)?rem:Math.min(q, rem); __dupOrdAlloc.set(e.r, Math.max(0,take)); rem-=Math.max(0,take); }); });
 }
 function computeStockPreShip(r){
@@ -23264,7 +23256,7 @@ function smHistOf_(prod, ordNo){ var nos=String(ordNo||"").split(/[,\/\s]+/).map
 function smAllocPop_(editId, prod0, ord0, pj0){
   var E=ftE_, old=editId?(__sm.d.alloc||[]).filter(function(x){ return x.id===editId; })[0]:null;
   var st=old?{ date:old.date, mat:(__sm.d.items[ftK_(old.mat)]||{}).name||old.mat, prod:old.prod, orderNo:old.orderNo||"", pj:old.pj||"", qty:old.qty, note:old.note||"" }:{ date:ftToday_(), mat:(Object.keys(__sm.d.items||{}).length===1?__sm.d.items[Object.keys(__sm.d.items)[0]].name:""), prod:prod0||"", orderNo:ord0||"", pj:pj0||"", qty:"", note:"" };
-  if(!old && prod0){ try{ if(ord0){ var pp0=(smProducts_()||{})[smProdKeyOf_(prod0)]||{ orders:[], doneOrders:[] }, po=pp0.orders.concat(pp0.doneOrders||[]).filter(function(o){ return ftK_(o.no)===ftK_(ord0) && (!pj0 || ftK_(o.pj)===ftK_(pj0)); })[0], per0=smPer_(smProdKeyOf_(prod0)); if(po){ st.qty=smNeed_(po.done?po.qty:po.rest, per0); if(po.done && po.due && po.due<st.date) st.date=po.due; } } var pp=(smProducts_()||{})[smProdKeyOf_(prod0)]; var tg=pp?Object.keys(pp.tags).filter(function(t){ return /용$/.test(t); })[0]:""; if(tg && !st.note) st.note=tg.replace(/^사급 · /,""); }catch(_){} }
+  if(!old && prod0){ try{ if(ord0){ var pp0=(smProducts_()||{})[smProdKeyOf_(prod0)]||{ orders:[], doneOrders:[] }, po=pp0.orders.concat(pp0.doneOrders||[]).filter(function(o){ return ftK_(o.no)===ftK_(ord0) && (!pj0 || ftK_(o.pj)===ftK_(pj0)); })[0], per0=smPer_(smProdKeyOf_(prod0)); if(po){ st.qty=smNeed_(po.qty, per0); if(po.done && po.due && po.due<st.date) st.date=po.due; } } var pp=(smProducts_()||{})[smProdKeyOf_(prod0)]; var tg=pp?Object.keys(pp.tags).filter(function(t){ return /용$/.test(t); })[0]:""; if(tg && !st.note) st.note=tg.replace(/^사급 · /,""); }catch(_){} }
   if(!old && st.prod && !st.mat){ var mm=smMatOfProd_(smProdKeyOf_(st.prod)); if(mm.length===1) st.mat=__sm.d.items[mm[0]].name; }
   var ov=ftOv_((old?"✏️ 할당 수정":"📌 고객 할당 등록")+" — 이 소재를 여기에 사용", 760), body=ov.querySelector(".sd-pb");
   var draw=function(){ var C=smCalc_(), e=C.S[ftK_(st.mat)], per=smPer_(smProdKeyOf_(st.prod)), P=smProducts_()||{}, p=P[smProdKeyOf_(st.prod)];
@@ -23336,7 +23328,7 @@ function smWoPrint_(a, ret){
   var wn=(typeof qmsPrintWin_==="function")?qmsPrintWin_():window.open("","_blank"); if(!wn){ alert("인쇄 창을 열 수 없습니다."); return; }
   wn.document.write(html); wn.document.close(); setTimeout(function(){ try{ wn.focus(); wn.print(); }catch(_){} }, 300); }
 // [추가] 관리번호(ORDER NO.)별 현황 — 출고 전 AL3003 주문마다 필요 소재 · 할당 · 사용 · 작업 지시를 한 줄로
-//   필요 소재 = 미출고 ÷ 1소재당 생산 (올림, 미정이면 1개=1개로 보고 '미정' 표시)
+//   필요 소재 = 주문 수량 ÷ 1소재당 생산 (올림, 미정이면 1개=1개로 보고 '미정' 표시)
 //   할당 배분: ① 할당에 ORDER NO.를 적었으면 그 주문에 ② 아니면 같은 품번의 납기 빠른 주문부터 · 사용분은 사용할 때 고른 ORDER NO.에
 // [추가] 품목 LIST 제외 — 제품 LIST·관리번호별 현황에서 뺌 (데이터는 그대로, ↺로 되돌림)
 function smExcl_(k){ return !!((__sm.d.excl||{})[k]); }
@@ -23350,7 +23342,7 @@ function smOrders_(){
     if(t.pj){ uK[K(n,t.pj)]=(uK[K(n,t.pj)]||0)+q; if(t.type==="buse") bK[K(n,t.pj)]=(bK[K(n,t.pj)]||0)+q; } else { uN[n]=(uN[n]||0)+q; if(t.type==="buse") bN[n]=(bN[n]||0)+q; } });   /* 구매분 사용도 포함 */
   Object.keys(P).forEach(function(k){ if(smExcl_(k)) return; var p=P[k], per=smPer_(k); byProd[k]=[];
     p.orders.slice().sort(function(a,b){ return String(a.due||"9999").localeCompare(String(b.due||"9999")); }).forEach(function(o){
-      var need=smNeed_(o.rest,per), r={ p:p, k:k, o:o, per:per, need:need, used:uK[K(o.no,o.pj)]||0, buy:bK[K(o.no,o.pj)]||0, al:0, wo:[], allocs:[] }; rows.push(r); byProd[k].push(r); }); });
+      var need=smNeed_(o.qty,per), r={ p:p, k:k, o:o, per:per, need:need, used:uK[K(o.no,o.pj)]||0, buy:bK[K(o.no,o.pj)]||0, al:0, wo:[], allocs:[] }; rows.push(r); byProd[k].push(r); }); });
   var idx={}, idxNo={}; rows.forEach(function(r){ idx[K(r.o.no,r.o.pj)]=r; (idxNo[ftK_(r.o.no)]=idxNo[ftK_(r.o.no)]||[]).push(r); });
   Object.keys(uN).forEach(function(n){ var L0=idxNo[n]||[], left=uN[n], lb=bN[n]||0; L0.forEach(function(r, i){ var g=(i===L0.length-1)?left:Math.min(left, Math.max(0, r.need-r.used)); r.used+=g; left-=g; var gb=Math.min(lb, g); r.buy+=gb; lb-=gb; }); });
   rows.forEach(function(r){ r.al=r.used; });
@@ -23483,7 +23475,7 @@ function smOrdHtml_(){
   return '<div class="ft-tool"><input id="sm-q" type="search" placeholder="🔎 품번·도번·ORDER NO.·PROJECT" value="'+E(__sm.q)+'" style="min-width:260px;"><button type="button" class="ft-btn sm pri" data-a="sq">검색</button>'+(__sm.q?'<button type="button" class="ft-btn sm" data-a="sqx">✕ 검색 지우기</button>':'')+'<label class="m" style="display:flex;align-items:center;gap:4px;">구분 <select id="sm-tagf"><option value="">전체</option>'+Object.keys(tags).sort().map(function(x){ return '<option value="'+E(x)+'"'+(tf===x?' selected':'')+'>'+E(x)+'</option>'; }).join("")+'</select></label>'
     +'<label class="m" style="display:flex;align-items:center;gap:5px;white-space:nowrap;"><input type="checkbox" id="sm-lateonly"'+(lateOnly?' checked':'')+' style="width:16px;height:16px;margin:0;flex:none;"> 미납(납기 지남)만</label><label class="m" style="display:flex;align-items:center;gap:5px;white-space:nowrap;" title="출고·납품 완료된 관리번호도 함께 보기 (할당·사용 기록 없어도)"><input type="checkbox" id="sm-withdone"'+(__sm.withDone?' checked':'')+' style="width:16px;height:16px;margin:0;flex:none;"> 출고 완료 포함</label><span style="flex:1;"></span>'+(Object.keys(__sm.d.excl||{}).length?'<button type="button" class="ft-btn sm" data-a="sgoexcl" title="LIST에서 뺀 품목 보기·되돌리기">🚫 제외한 품목 '+Object.keys(__sm.d.excl||{}).length+'</button>':'')+'<button type="button" class="ft-btn sm" data-a="soxlsx">📥 엑셀</button><button type="button" class="ft-btn sm pri" data-a="soxeu" title="고객 AL3003 파일 유진기준내역 시트 양식 그대로 — 소재입고·관리번호 줄 (출고 완료 포함) · J~L(입고 유상·출고 무상/유상)은 빈칸">📥 고객용 엑셀</button>'+(function(){ var n=smFracCands_().length; return n?'<button type="button" class="ft-btn sm" data-a="sfrac" style="color:#B54708;border-color:#FEC84B;" title="예전에 올림(1개)으로 넣은 할당·사용을 0.25 단위로">🔢 0.25 단위로 맞추기 '+n+'</button>':''; })()+'</div>'
     +'<div class="ft-kp" style="grid-template-columns:repeat(6,minmax(0,1fr));">'+kp("","출고 전 주문 (전체)","#101828").replace(/>\d+건</, ">"+all.filter(function(r){ return r.st!=="done"; }).length+"건<")+kp("none","❌ 할당 없음","#B42318")+kp("part","⚠ 일부 할당","#B54708")+kp("full","✅ 할당 완료","#067647")+kp("use","🔧 사용 완료","#175CD3")+(__sm.withDone?kp("done","📦 출고·납품 완료","#344054"):'')+'<div><span>할당 요청할 소재 (부족 합)'+(function(){ var n={}; all.forEach(function(r){ if(!r.per && r.st!=="done") n[r.k]=1; }); var c=Object.keys(n).length; return c?' · <small style="color:#B54708;font-weight:700;font-size:12px;">생산수 미정 '+c+'품번</small>':''; })()+'</span><b style="color:'+(gapSum?'#B42318':'#067647')+';">'+gapSum+'개</b></div></div>'
-    +'<div class="m" style="margin:-2px 0 8px;">MAIN의 출고 전 '+E(__sm.d.cfg.kw||"AL3003")+' 주문을 관리번호별로 · <b>1소재당 생산 칸에 숫자를 넣으면 (품번마다 한 번) 같은 품번 모든 줄에 적용</b> · 필요 소재 = 미출고 ÷ 1소재당 생산 (0.25 단위까지) · 할당은 ORDER NO.를 적은 할당 → 같은 품번 납기 빠른 주문 순으로 나눠 봄 · 위 칸을 누르면 그 상태만</div>'
+    +'<div class="m" style="margin:-2px 0 8px;">MAIN의 출고 전 '+E(__sm.d.cfg.kw||"AL3003")+' 주문을 관리번호별로 · <b>1소재당 생산 칸에 숫자를 넣으면 (품번마다 한 번) 같은 품번 모든 줄에 적용</b> · 필요 소재 = 주문 수량 ÷ 1소재당 생산 (0.25 단위까지) · 할당은 ORDER NO.를 적은 할당 → 같은 품번 납기 빠른 주문 순으로 나눠 봄 · 위 칸을 누르면 그 상태만</div>'
     +smBulkBar_()+'<div class="ft-card sm-sc"><table class="ft-tb ftp"><thead><tr><th class="c"><input type="checkbox" id="sm-osel-all" title="보이는 관리번호 모두 선택"'+(function(){ var O=L, S=__sm.osel||{}; return (O.length && O.every(function(r){ return S[smOK_(r.o.no, r.o.pj)]; }))?' checked':''; })()+' style="width:16px;height:16px;"></th><th>상태</th><th>ORDER NO.</th><th>PROJECT NO.</th><th>도번 · 품명</th><th>구분</th><th>납기</th><th>미출고</th><th title="소재 1개로 이 제품을 몇 개 만드는지 — 품번마다 한 번만 넣으면 모든 관리번호에 적용">1소재당 생산</th><th>필요 소재</th><th>할당</th><th>사용 (이 관리번호)</th><th>부족</th><th>작업 지시</th><th></th></tr></thead><tbody>'
     +(L.length?L.map(function(r){ var o=r.o, p=r.p;
       var okk=smOK_(o.no, o.pj), ck=!!(__sm.osel||{})[okk];
