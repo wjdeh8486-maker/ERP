@@ -7200,7 +7200,7 @@ var NCR_COLS=[
   ["src","구분"],["draw","도번"],["sn","S/N"],["customer","고객"],["date","발생일"],["types","불량유형/내용"],["grade","등급"],
   ["temp","임시조치(D3)"],["cause","발생원인"],["escape","유출원인"],["why","근본원인(5Why)"],
   ["corrective","시정조치"],["preventive","재발방지"],["horiz","수평전개·문서개정(D7)"],["effect","효과확인"],
-  ["by","작성자"],["appr","승인자"],["apprDate","승인일"],["created","최초작성일"],["updated","최종수정일"],["cap","대책서(JSON)"],["qa","경위질문(JSON)"],["ts","_ts"]
+  ["by","작성자"],["appr","승인자"],["apprDate","승인일"],["created","최초작성일"],["updated","최종수정일"],["cap","대책서(JSON)"],["qa","경위질문(JSON)"],["mes","MES 생산지시번호"],["ts","_ts"]
 ];
 var __ncrMeta={}, __ncrOpenTs=0, __ncrSheetLoaded=false;
 function ncrNowStr_(){ var d=new Date(),z=function(n){return String(n).padStart(2,"0");}; return ncrToday_()+" "+z(d.getHours())+":"+z(d.getMinutes()); }
@@ -8664,6 +8664,61 @@ function qdocScarByKey_(key){ var m=__ncrMeta[key]||{}, k=String(m.draw||"").tri
   if(hit) qdocScar_(hit.r, hit.d); else qdocScar_({ draw:m.draw, sn:m.sn, insDate:m.date, insCnt:"", vendor:"", note:"", act:m.act||"" }, { types:m.types, qty:m.qty||"" }); }
 var __qd8dRows={};
 function qdoc8dByKey_(key){ var r=__qd8dRows[key]; if(r) qdoc8d_(r); }
+/* [추가] NCR ↔ MES QR — MES 작업지시 QR과 같은 값(생산지시번호, 예: PM10004733)을 NCR 화면·출력물에 QR로 표시
+   · 값 찾기: ① 저장된 값 ② 이 부적합의 검사일보 행(스캔한 생산지시번호 · 관리번호-순번) ③ 도번의 생산지시가 1건이면 그것
+              ④ 발생일 이전 가장 최근 생산지시(추정 — 확인 후 저장) · 목록에서 고르거나 직접 입력 가능 */
+function ncrMesN_(x){ return String(x==null?"":x).trim().toUpperCase().replace(/\s+/g,""); }
+function ncrMesRow_(p){ var sq=String(p["순번"]||"").trim(); return { no:String(p["생산지시번호"]||"").trim(), ctrl:String(p["관리번호"]||"").trim()+(sq?("-"+sq):""), qty:String(p["수량"]||""), reg:String(p["등록일자"]||"").slice(0,10), proc:String(p["현재진행공정"]||"") }; }
+function ncrMesCands_(d){
+  var P=(typeof processData!=="undefined"&&processData)||[], dw=ncrMesN_(d&&d.draw), seen={}, out=[]; if(!dw) return out;
+  P.forEach(function(p){ if(!p || ncrMesN_(p["도면번호"])!==dw) return; var no=String(p["생산지시번호"]||"").trim(); if(!no || seen[no]) return; seen[no]=1; out.push(ncrMesRow_(p)); });
+  out.sort(function(a,b){ return String(b.reg).localeCompare(String(a.reg)); });
+  return out; }
+function ncrMesInfo_(no){ var n=ncrMesN_(no); if(!n) return null; var P=(typeof processData!=="undefined"&&processData)||[];
+  for(var i=0;i<P.length;i++){ if(P[i] && ncrMesN_(P[i]["생산지시번호"])===n) return ncrMesRow_(P[i]); } return null; }
+function ncrMesGuess_(d, cands){
+  if(d && String(d.mes||"").trim()) return { no:String(d.mes).trim(), why:"저장된 값" };
+  var dw=ncrMesN_(d&&d.draw), sn=String((d&&d.sn)||"").trim(), dt=String((d&&d.date)||"").trim(), byNo={}, byCtrl={}, hit=null, srcs=[];
+  cands.forEach(function(c){ byNo[ncrMesN_(c.no)]=c; if(c.ctrl) byCtrl[ncrMesN_(c.ctrl)]=c; });
+  try{ if(typeof insState!=="undefined"&&insState) Object.keys(insState).forEach(function(t){ srcs.push((insState[t]&&insState[t].rows)||[]); }); }catch(_){}
+  try{ if(typeof insUnresolvedSrc!=="undefined"&&insUnresolvedSrc) Object.keys(insUnresolvedSrc).forEach(function(t){ srcs.push((insUnresolvedSrc[t]&&insUnresolvedSrc[t].rows)||[]); }); }catch(_){}
+  srcs.some(function(rows){ return rows.some(function(r){
+    if(!r || ncrMesN_(r.draw)!==dw) return false; if(dt && String(r.insDate||"").trim()!==dt) return false; if(sn && String(r.sn||"").trim()!==sn) return false;
+    var a=byNo[ncrMesN_(r.scanCode)], b=byCtrl[ncrMesN_(r.outNo)]; if(a||b){ hit={ no:(a||b).no, why:"검사일보 "+(a?"스캔값":"관리번호")+" 기준" }; return true; } return false; }); });
+  if(hit) return hit;
+  if(cands.length===1) return { no:cands[0].no, why:"이 도번의 생산지시 1건" };
+  var pre=cands.filter(function(c){ return !dt || !c.reg || c.reg<=dt; });
+  if(pre.length) return { no:pre[0].no, why:"발생일 이전 가장 최근 생산지시 (추정 — 맞는지 확인 후 저장)", guess:true };
+  return { no:"", why:cands.length?"목록에서 고르세요":"이 도번의 MES 생산지시를 찾지 못했습니다 — 직접 입력" }; }
+function ncrMesQr_(no, px){ px=px||200; return "https://api.qrserver.com/v1/create-qr-code/?size="+px+"x"+px+"&margin=0&data="+encodeURIComponent(String(no||"").trim()); }
+function ncrMesHtml_(d){ var E=ncrEsc_;
+  return '<div id="ncr-mes-box" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:#F0F9FF;border:1px solid #B9E6FE;border-radius:8px;padding:8px 10px;">'
+    +'<div id="ncr-mes-qrw" style="width:96px;height:96px;flex:none;display:flex;align-items:center;justify-content:center;background:#fff;border:1px solid #D6DEE8;border-radius:6px;font-size:11px;color:#98A2B3;text-align:center;">QR</div>'
+    +'<div style="flex:1;min-width:200px;display:flex;flex-direction:column;gap:5px;">'
+    +'<div style="font-size:12.5px;font-weight:800;color:#065986;">📱 MES QR — 생산지시번호 <span style="font-weight:400;color:#667085;">(출력물에 함께 인쇄)</span></div>'
+    +'<select id="ncr-mes-sel" style="width:100%;max-width:100%;padding:6px;border:1px solid #D6DEE8;border-radius:7px;font-size:12.5px;"><option value="">MES 데이터 불러오는 중…</option></select>'
+    +'<input id="ncr-mes" value="'+E(d.mes||"")+'" placeholder="생산지시번호 직접 입력 (예: PM10004733)" style="width:100%;padding:6px 7px;border:1px solid #D6DEE8;border-radius:7px;box-sizing:border-box;font-size:13px;">'
+    +'<div id="ncr-mes-why" style="font-size:11.5px;color:#667085;"></div></div></div>'; }
+function ncrMesBind_(d){
+  var sel=document.getElementById("ncr-mes-sel"), inp=document.getElementById("ncr-mes"), qw=document.getElementById("ncr-mes-qrw"), why=document.getElementById("ncr-mes-why"); if(!sel||!inp) return;
+  var E=ncrEsc_, reason="", tm=0;
+  var draw=function(){ var no=String(inp.value||"").trim(), inf=ncrMesInfo_(no);
+    if(qw) qw.innerHTML=no?'<img src="'+ncrMesQr_(no,200)+'" alt="MES QR" style="width:92px;height:92px;">':'QR 없음';
+    if(why) why.innerHTML=(reason?('<span'+(/추정/.test(reason)?' style="color:#B54708;font-weight:700;"':'')+'>'+E(reason)+'</span>'):'')
+      +(inf?((reason?' · ':'')+'관리번호 <b>'+E(inf.ctrl)+'</b> · '+E(inf.qty)+'개'+(inf.proc?(' · '+E(inf.proc)):'')):(no&&(typeof processData!=="undefined"&&processData&&processData.length)?((reason?' · ':'')+'<span style="color:#B42318;">MES 생산공정현황에 없는 번호</span>'):''));
+    Array.prototype.forEach.call(sel.options, function(o){ o.selected=(o.value && ncrMesN_(o.value)===ncrMesN_(no)); }); };
+  var fill=function(){ var cands=ncrMesCands_(d), g=ncrMesGuess_(d,cands);
+    if(!String(inp.value||"").trim() && g.no) inp.value=g.no;
+    reason=g.why||"";
+    sel.innerHTML='<option value="">'+(cands.length?("이 도번의 생산지시 "+cands.length+"건 — 목록에서 선택"):"이 도번의 생산지시 없음 — 아래에 직접 입력")+'</option>'
+      +cands.slice(0,80).map(function(c){ return '<option value="'+E(c.no)+'">'+E(c.no+" · "+c.ctrl+" · "+c.qty+"개 · "+c.reg+(c.proc?(" · "+c.proc):""))+'</option>'; }).join("");
+    draw(); };
+  sel.addEventListener("change", function(){ if(sel.value){ inp.value=sel.value; reason="직접 선택"; draw(); } });
+  inp.addEventListener("input", function(){ reason="직접 입력"; clearTimeout(tm); tm=setTimeout(draw, 400); });
+  draw();
+  if(typeof processData!=="undefined" && processData && processData.length) fill();
+  else if(typeof scanEnsureProcessData==="function") scanEnsureProcessData().then(function(){ if(document.getElementById("ncr-mes-sel")===sel) fill(); });
+  else fill(); }
 function ncrOpen_(key){
   var d=ncrUpgrade_(key, __ncrDetail[key])||{}; var m=__ncrMeta[key]||{}; d=ncrFillFromKey_(key, Object.assign({}, m, d));
   __ncrOpenTs=Number(d.ts)||0;
@@ -8676,6 +8731,7 @@ function ncrOpen_(key){
     +'<div style="background:'+(d.src==="고객"?"#7A3E9A":"#8A1F1F")+';color:#fff;padding:13px 18px;font-weight:800;position:sticky;top:0;z-index:1;">\uD83D\uDCDD NCR 부적합 보고서 ('+E(d.src||"내부")+') · '+E(d.draw)
     +'<div style="font-weight:400;font-size:12px;opacity:.9;margin-top:2px;">'+E(d.types)+(sub?(" · "+E(sub)):"")+'</div></div>'
     +'<div style="padding:16px;display:flex;flex-direction:column;gap:11px;">'
+    +ncrMesHtml_(d)
     +'<div style="display:flex;align-items:center;gap:8px;background:#FFF8E6;border:1px solid #FEC84B;border-radius:8px;padding:8px 10px;font-size:12.5px;color:#7A4A00;"><span id="ncr-draft-note" style="flex:1;">🤖 부적합 유형·공정·과거 이력으로 <b>초안</b>을 채울 수 있습니다.</span><button type="button" onclick="ncrFillDraft_(\''+ncrEscAttr_(key)+'\')" style="background:#B54708;color:#fff;border:none;border-radius:7px;padding:6px 10px;font-weight:700;cursor:pointer;white-space:nowrap;">✍ 빈 칸 초안 채우기</button></div>'
     +'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#F4F3FF;border:1px solid #D9D6FE;border-radius:8px;padding:8px 10px;font-size:12.5px;color:#3E1C96;"><span style="flex:1;min-width:200px;">🤖 <b>Claude</b>로 다듬기 — 기록·경위를 요청문으로 복사하고 Claude를 엽니다 (구독 그대로, 추가 비용 없음)</span>'
     +'<button type="button" onclick="ncrAskClaude_(\''+ncrEscAttr_(key)+'\')" style="background:#5925DC;color:#fff;border:none;border-radius:7px;padding:6px 10px;font-weight:700;cursor:pointer;white-space:nowrap;">🤖 Claude에게 요청</button>'
@@ -8701,6 +8757,7 @@ function ncrOpen_(key){
   var w=document.createElement("div"); w.innerHTML=html; document.body.appendChild(w.firstChild);
   var ov=document.getElementById("ncr-ov"); if(ov) ov.addEventListener("click",function(e){ if(e.target===ov) ov.remove(); });
   try{ if(typeof capBindSection_==="function") capBindSection_(key); }catch(_){}
+  try{ ncrMesBind_(d); }catch(_){}
   if(!ncrHasKey_(key) && !String((__ncrDetail[key]||{}).temp||"").trim()){   // [수정] 처음 여는 NCR: 유형 단어가 맞을 때만 자동 초안, 아니면 경위 질문 안내
     var __kw=NCR_KEYS.some(function(k){ return k[0].test(String(d.types||"")); });
     if(__kw) ncrFillDraft_(key);
@@ -8713,7 +8770,7 @@ function ncrCommit_(key){
   var base=ncrFillFromKey_(key, Object.assign({}, m, prev));
   var grade=""; try{ if(typeof ncGradeOfTypes_==="function") grade=ncGradeOfTypes_(base.types)||""; }catch(_){}
   var rec=Object.assign({}, base, { grade:grade, temp:g("ncr-temp"), cause:g("ncr-cause"), escape:g("ncr-escape"), why:g("ncr-why"), corrective:g("ncr-corrective"), preventive:g("ncr-preventive"), horiz:g("ncr-horiz"), effect:g("ncr-effect"),
-    by:g("ncr-by")||ncrWho_(), appr:g("ncr-appr"), apprDate:g("ncr-apprDate"), created:base.created||ncrNowStr_(), updated:ncrNowStr_(), ts:Date.now() });
+    by:g("ncr-by")||ncrWho_(), appr:g("ncr-appr"), apprDate:g("ncr-apprDate"), mes:g("ncr-mes"), created:base.created||ncrNowStr_(), updated:ncrNowStr_(), ts:Date.now() });
   try{ var capC=(typeof capCollect_==="function")?capCollect_():null; if(capC) rec.cap=JSON.stringify(capC); }catch(_){}
   try{ var __qa=ncrQaGet_(); if(__qa && ncrQaFilled_(__qa)) rec.qa=JSON.stringify(__qa); }catch(_){}
   var btn=document.getElementById("ncr-save-btn"); if(btn){ btn.disabled=true; btn.textContent="저장 중…"; }
@@ -8757,8 +8814,10 @@ function qmsPrintPopup_(html){ var w=window.open("","_blank"); if(!w){ alert("�
   w.document.write(html); w.document.close(); setTimeout(function(){ try{ w.print(); }catch(_){} }, 400); }
 function ncrPrintOne_(key){
   var d=ncrFillFromKey_(key, Object.assign({}, __ncrMeta[key]||{}, __ncrDetail[key]||{})); var E=ncrEsc_;
+  var mesNo=String(((document.getElementById("ncr-mes")||{}).value)||d.mes||"").trim(), mesI=mesNo?ncrMesInfo_(mesNo):null;   // [추가] MES QR
+  var mesHtml=mesNo?('<div style="float:right;text-align:center;margin:0 0 8px 14px;"><img src="'+ncrMesQr_(mesNo,300)+'" style="width:100px;height:100px;"><div style="font-size:11px;color:#333;margin-top:3px;line-height:1.35;">MES 생산지시번호<br><b style="font-size:12.5px;">'+E(mesNo)+'</b>'+(mesI&&mesI.ctrl?('<br>관리번호 '+E(mesI.ctrl)):'')+'</div></div>'):'';
   var row=function(t,v){ return '<tr><th style="width:170px;background:#F0F4F8;text-align:left;padding:8px;border:1px solid #999;vertical-align:top;">'+t+'</th><td style="padding:8px;border:1px solid #999;white-space:pre-wrap;">'+E(v||"")+'</td></tr>'; };
-  var html=('<html><head><title>NCR 부적합 보고서</title><meta charset="utf-8"><style>body{font-family:sans-serif;padding:24px;}table{border-collapse:collapse;width:100%;}h2{margin:0 0 6px;}</style></head><body>'
+  var html=('<html><head><title>NCR 부적합 보고서</title><meta charset="utf-8"><style>body{font-family:sans-serif;padding:24px;}table{border-collapse:collapse;width:100%;}h2{margin:0 0 6px;}</style></head><body>'+mesHtml
     +'<h2>\uD83D\uDCDD NCR 부적합 보고서 ('+E(d.src||"내부")+')</h2><div style="color:#666;font-size:12px;margin-bottom:12px;">도번: '+E(d.draw)+(d.customer?(' · 고객: '+E(d.customer)):'')+(d.sn?(' · S/N: '+E(d.sn)):'')+' · 발생일: '+E(d.date||"")+' · 유형: '+E(d.types)+'<br>작성자: '+E(d.by||"")+' · 최초작성: '+E(d.created||"")+' · 최종수정: '+E(d.updated||"")+'</div>'
     +'<table>'+row("⓪ 임시조치",d.temp)+row("① 발생 원인",d.cause)+row("② 유출 원인",d.escape)+row("③ 근본 원인(5Why)",d.why)+row("④ 시정 조치",d.corrective)+row("⑤ 재발 방지",d.preventive)+row("⑥ 수평전개·문서개정",d.horiz)+row("⑦ 효과 확인",d.effect)+'</table>'
     +'<table style="margin-top:14px;width:320px;margin-left:auto;"><tr><th style="border:1px solid #999;padding:6px;background:#F0F4F8;">작성</th><th style="border:1px solid #999;padding:6px;background:#F0F4F8;">승인</th></tr><tr><td style="border:1px solid #999;height:48px;text-align:center;">'+E(d.by||"")+'</td><td style="border:1px solid #999;text-align:center;">'+E(d.appr||"")+'<div style="font-size:11px;color:#666;">'+E(d.apprDate||"")+'</div></td></tr></table>'
