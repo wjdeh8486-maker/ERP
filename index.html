@@ -10234,11 +10234,11 @@ function renderDispatchList(){
     var __exRow=__exl.length?('<tr><td colspan="13" style="text-align:left;color:#7A4A00;background:#FFF8E6;padding:10px 14px;font-size:12.5px;line-height:1.7;"><b>ⓘ 검색어와 맞지만 분출LIST에서 빠진 항목 '+__exl.length+'건</b><br>'
       +__exl.map(function(x){ return '· <b>'+qcEsc(x.orderNo)+'</b> — '+qcEsc(x.why); }).join('<br>')+'</td></tr>'):'';
     var __sk=window.__dispInspSkip||[], __pjs={}; __sk.forEach(function(x){ __pjs[x.pj]=1; });
-    if(__sk.length) __exRow+='<tr><td colspan="13" style="text-align:left;color:#7A4A00;background:#FFF8E6;padding:10px 14px;font-size:12.5px;line-height:1.7;">'
+    if(__sk.length) __exRow+='<tr><td colspan="13" style="text-align:left;color:#7A4A00;background:#FFF8E6;padding:10px 14px;font-size:12.5px;line-height:1.7;"><div style="position:sticky;left:14px;max-width:min(900px,calc(100vw - 110px));white-space:normal;word-break:keep-all;">'
       +'<b>ⓘ 일정 달력에 검수로 잡힌 PROJECT('+qcEsc(Object.keys(__pjs).join(", "))+')라 빠진 항목 '+__sk.length+'건</b> — 검수LIST에 나옵니다<br>'
       +qcEsc(__sk.map(function(x){ return x.orderNo; }).join(", "))
       +'<br><button type="button" onclick="dispNoInspAdd_()" style="margin-top:6px;background:#0B5CAB;color:#fff;border:none;border-radius:8px;padding:6px 14px;font-weight:700;cursor:pointer;">📤 검수 없이 분출LIST에 넣기</button>'
-      +' <span style="color:#8A93A6;">1차 검수 후 추가분처럼 검수를 안 받는 ORDER일 때만 누르세요</span></td></tr>';
+      +' <span style="color:#8A93A6;">1차 검수 후 추가분처럼 검수를 안 받는 ORDER일 때만 누르세요</span></div></td></tr>';
     if(!rows.length && __exRow){ body.innerHTML=__exRow; return; }
     if(!rows.length){ body.innerHTML='<tr><td colspan="13" style="text-align:center;color:#8A93A6;padding:18px;">해당 조건(유진테크 · 최종납기 '+qcEsc(startD||"~")+" ~ "+qcEsc(endD||"~")+')에 표시할 항목이 없습니다. (MAIN 대시보드를 먼저 한 번 열어 데이터를 불러오세요)</td></tr>'; return; }
     var tooMany=(typeof window!=="undefined" && window.__dispatchTooMany);
@@ -34469,7 +34469,7 @@ function insLoadFromSheetToView_(all){
   insReadTypeFromSheet_(t, function(res){
     if(!res){ if(badge){ badge.textContent="출처: 기존(blob)"; badge.style.background="#8A93A6"; } alert("시트에서 읽지 못했습니다 (탭이 비었거나 아직 저장 안 됨)."); return; }
     var rows = all ? res.all : res.filtered;
-    insState[t].rows = insEnsureIds_(rows);
+    insState[t].rows = insEnsureIds_(rows); insBaseReset_(t, insState[t].rows);
     window.__insEditedAt=Date.now();
     if(typeof insRender==="function") insRender();
     if(badge){ badge.textContent = all ? ("출처: 시트 (전체 "+res.all.length+"행)") : ("출처: 시트 ("+res.filtered.length+"행 · 30일+미처리)"); badge.style.background="#1E7A46"; }
@@ -34482,7 +34482,7 @@ function insSheetAutoLoad_(type){
   insReadTypeFromSheet_(type, function(res){
     if(!res || !res.filtered){ if(badge && type===insType){ badge.textContent="출처: 기존(blob·폴백)"; badge.style.background="#8A93A6"; } try{ insCloudAutoLoad(); }catch(_){}; return; }
     insHealResolved_(type, res, function(){
-    insState[type].rows = insEnsureIds_(res.filtered);
+    insState[type].rows = insEnsureIds_(res.filtered); insBaseReset_(type, insState[type].rows);
     window.__insEditedAt=Date.now();
     try{ insSavedSigSet_(type); }catch(_){}
     if(type===insType){ if(typeof insRender==="function") insRender(); if(badge){ badge.textContent="출처: 시트 ("+res.filtered.length+"행 · 30일+미처리)"; badge.style.background="#1E7A46"; } }
@@ -34523,11 +34523,11 @@ window.insVerifySheetRead_=function(type){
     console.log("  샘플(시트에서 읽은 것 일부):", res.filtered.slice(0,3));
   });
 };
-async function insWriteTypeToSheet_(type){
+async function insWriteTypeToSheet_(type, rowsIn, onlyIds){
   var url=(typeof docmasterApiUrl==="function")?docmasterApiUrl():""; if(!url) return;
   var tab=INS_SHEET_TAB[type]; if(!tab) return;
   var cols=insTypeColumns_(type); if(!cols.length) return;
-  var cur=(insState[type]&&insState[type].rows)||[];
+  var cur=rowsIn || (insState[type]&&insState[type].rows)||[];
   var header=cols.map(function(c){ return c.label; }).concat(["작성자","수정시각","_id"]);
   var who=""; try{ who=(insMetaByType[type]&&insMetaByType[type].inspector)||""; }catch(_){}
   var now=new Date().toLocaleString("ko-KR");
@@ -34535,6 +34535,7 @@ async function insWriteTypeToSheet_(type){
   cur.forEach(function(r){ if(!r) return; var id=r._id||insRowId_(); r._id=id;
     if(type==="incoming" && __insMatFilter!=="전체" && String(r.matType||"제품")!==__insMatFilter){ return; }   // [격리] 현재 구분(제품/소재)만 저장 → 서로 안 겹침
     if(insDeletedIds[id]){ deleteIds.push(id); return; }
+    if(onlyIds && !onlyIds[id]) return;   // [수정] 안 바꾼 행은 시트에 다시 쓰지 않음 (다른 사람 수정분 덮어쓰기 방지)
     var line=cols.map(function(c){ var v=r[c.key]; if(v===true) return "\u25A0"; if(v===false||v==null) return ""; if((c.kind==="text"||c.kind==="draw"||c.kind==="checks"||c.kind==="seg") && v!==""){ return "'"+v; } return v; });
     line.push(r.__who||who); line.push(now); line.push(id);
     rows.push(line);
@@ -35587,7 +35588,7 @@ function insVerifyAfterSave_(url, t, myRows, label, attempt){
       var reMerged=insDedup_(insEnsureIds_(cloudRows.concat(missing))).filter(function(r){ return !(r&&r._id&&insDeletedIds[r._id]); });
       var payload={ rows:reMerged, deleted:Object.keys(insDeletedIds), savedAt:new Date().toISOString() };
       fetch(url,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({mode:"writeInsrepMaster", key:t, json:JSON.stringify(payload)})}).then(function(){
-        if(insState[t]) insState[t].rows=reMerged; if(typeof insSaveLocalNow==="function") insSaveLocalNow(); insUpdateDayFilter(); if(t===insType) insRender();
+        if(insState[t]) insState[t].rows=reMerged; insBaseSet_(t, reMerged); if(typeof insSaveLocalNow==="function") insSaveLocalNow(); insUpdateDayFilter(); if(t===insType) insRender();
         insVerifyAfterSave_(url, t, reMerged, label, attempt+1);
       }).catch(function(){});
     });
@@ -35677,6 +35678,23 @@ function insSheetUpsertRows_(type, list){
     fetch(url,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({ action:"upsertRows", fileId:INS_SHEET_FILE, sheetName:tab, header:header, rows:rows, deleteIds:[], createIfMissing:true })}).catch(function(){});
   }catch(_){}
 }
+/* [추가] 동시 수정 보호 — 두 사람이 같은 일보를 열어 두고 저장해도 서로 덮어쓰지 않게
+   · 서버에서 받은 행 내용을 '기준(base)'으로 기억 → 저장할 때 내가 실제로 바꾼 칸만 서버 최신본 위에 덮어씀
+   · 안 건드린 행·칸은 서버 최신본(다른 사람이 고친 내용)이 그대로 남음 · 같은 칸을 둘 다 고쳤으면 나중 저장이 남음
+   · 기준이 없는 행(이 PC에서 새로 만든 행 등)은 예전처럼 내 행 그대로 */
+var __insBase={};
+function insRowCore_(r){ var o={}; Object.keys(r||{}).forEach(function(k){ if(k.indexOf("__")===0 || k==="_id") return; var v=r[k]; o[k]=(v==null)?"":v; }); return o; }
+function insBaseSet_(t, rows){ try{ var m=__insBase[t]=__insBase[t]||{}; (rows||[]).forEach(function(r){ if(r && r._id) m[r._id]=JSON.stringify(insRowCore_(r)); }); }catch(_){} }
+function insBaseReset_(t, rows){ __insBase[t]={}; insBaseSet_(t, rows); }
+function insRowDirty_(t, r){ var b=(__insBase[t]||{})[r&&r._id]; return !b || b!==JSON.stringify(insRowCore_(r)); }
+function insMerge3_(t, L, C){
+  var bj=(__insBase[t]||{})[L&&L._id]; if(!bj || !C) return L;
+  var B={}; try{ B=JSON.parse(bj); }catch(_){ return L; }
+  var Lc=insRowCore_(L), out=JSON.parse(JSON.stringify(C)), keys={}, J=JSON.stringify;
+  Object.keys(Lc).concat(Object.keys(B)).forEach(function(k){ keys[k]=1; });
+  Object.keys(keys).forEach(function(k){ var lv=(k in Lc)?Lc[k]:"", bv=(k in B)?B[k]:""; if(J(lv)!==J(bv)) out[k]=L[k]; });
+  Object.keys(L).forEach(function(k){ if(k.indexOf("__")===0 && !(k in out)) out[k]=L[k]; });
+  out._id=L._id; return out; }
 function insCloudSave(){
   var url=(typeof docmasterApiUrl==="function")?docmasterApiUrl():""; if(!url){ alert("백엔드 주소가 없습니다."); return; }
   var t=insType, label=insTypeLabel(t);
@@ -35694,7 +35712,6 @@ function insCloudSave(){
     if(t==="shipping"){ __rws.forEach(function(r){ var m=insGateMissFor_(r); if(m) __lst.push(r.draw+" ("+(insGateMissTxt_(r)||m.join(","))+")"); }); if(__lst.length) insTapAlertPopup_("\u26D4 출하 전 미검사 "+__lst.length+"건 — 확인하세요!\n"+__lst.slice(0,20).join(", ")+(__lst.length>20?(" 외 "+(__lst.length-20)+"건"):"")+"\n\n필수검사가 끝나지 않은 제품입니다. 표에 빨간색으로 표시됩니다."); }
   }catch(_){}
   try{ if(window.__insDupCache&&window.__insDupCache[t]){ insDupRecalc_(t); if(typeof insRender==="function") insRender(); } }catch(_){}   // [V9.27] 저장 시 배너 갱신
-  try{ if(typeof insWriteTypeToSheet_==="function") insWriteTypeToSheet_(t); }catch(_){}   // [1단계] 구글시트 4탭에 행 단위 기록(열람·수정용)
   insSaveLocal(); insSetStatus("☁ ["+label+"] 저장 중… (누적 병합)");
   ncAlertBroadcastType(t);
   var localRows=(insState[t]&&insState[t].rows)?insState[t].rows:[];
@@ -35716,6 +35733,10 @@ function insCloudSave(){
     }
     var localIds={}, localDates={};
     localRows.forEach(function(r){ if(r&&r._id) localIds[r._id]=1; localDates[String((r&&r.insDate)||"").trim()]=1; });
+    // [추가] 동시 수정 보호 — 같은 행이면 내가 바꾼 칸만 서버 최신본 위에 덮어씀 (안 건드린 행은 서버본 그대로)
+    var __dirty={}, __cById={}, __kept3=0; cloudRows.forEach(function(r){ if(r&&r._id) __cById[r._id]=r; });
+    localRows=localRows.map(function(r){ if(!r || !r._id) return r; var d=insRowDirty_(t, r); if(d) __dirty[r._id]=1; var c=__cById[r._id]; if(!c) return r;
+      var m=insMerge3_(t, r, c); if(m!==r && JSON.stringify(insRowCore_(m))!==JSON.stringify(insRowCore_(r))) __kept3++; return m; });
     var keep=cloudRows.filter(function(r){
       if(r && r._id && insDeletedIds[r._id]) return false;   // 삭제한 행은 되살리지 않음
       if(r && r._id) return !localIds[r._id];            // id 있으면 id로 (정확)
@@ -35723,6 +35744,7 @@ function insCloudSave(){
     });
     var merged=insDedup_(insEnsureIds_(localRows.concat(keep)));
     merged=merged.filter(function(r){ return !(r&&r._id&&insDeletedIds[r._id]); });
+    try{ if(typeof insWriteTypeToSheet_==="function") insWriteTypeToSheet_(t, merged, __dirty); }catch(_){}   // [1단계] 구글시트 탭에 행 단위 기록 — [수정] 내가 바꾼 행만(합친 내용으로)
     var __pr=insPruneForBlob_(t, merged); merged=__pr.rows;   // [안정화] 묶음은 최근 45일 + 부적합 행만 (오래된 행은 구글시트 탭에 보관)
     insPersistDeleted_();
     var payload={ rows:merged, deleted:Object.keys(insDeletedIds),
@@ -35733,10 +35755,10 @@ function insCloudSave(){
     return fetch(url,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},
       body:JSON.stringify({mode:"writeInsrepMaster", key:t, json:__pjson})})
      .then(function(){
-       if(insState[t]) insState[t].rows=merged;
+       if(insState[t]) insState[t].rows=merged; insBaseSet_(t, merged);
        if(typeof insSaveLocalNow==="function") insSaveLocalNow(); else insSaveLocal();
        insUpdateDayFilter(); insRender();
-       insSetStatus("\u2705 ["+label+"] \uC800\uC7A5 \uC644\uB8CC(\uACF5\uC720\uB428) "+new Date().toLocaleTimeString("ko-KR")+(keep.length?(" · \uB2E4\uB978 \uB0B4\uC6A9 "+keep.length+"\uD589 \uBCD1\uD569"):"")+(__pr.pruned?(" · 오래된 "+__pr.pruned+"행은 시트 보관"):"")+(__pr.moved?(" · 시트로 옮기는 중 "+__pr.moved+"행"):""));
+       insSetStatus("\u2705 ["+label+"] \uC800\uC7A5 \uC644\uB8CC(\uACF5\uC720\uB428) "+new Date().toLocaleTimeString("ko-KR")+(keep.length?(" · \uB2E4\uB978 \uB0B4\uC6A9 "+keep.length+"\uD589 \uBCD1\uD569"):"")+(__kept3?(" · 다른 사람이 고친 "+__kept3+"행 유지"):"")+(__pr.pruned?(" · 오래된 "+__pr.pruned+"행은 시트 보관"):"")+(__pr.moved?(" · 시트로 옮기는 중 "+__pr.moved+"행"):""));
        insSaveToast_("\u2705 ["+label+"] \uACF5\uC720\uC800\uC7A5 \uC644\uB8CC");
        try{ saveBroadcast_(t); }catch(e){}
        insVerifyAfterSave_(url, t, merged, label, 0);
@@ -35840,6 +35862,7 @@ function insCloudAutoLoad(){
       if(!changed){ for(var i=0;i<localRows.length;i++){ if(localRows[i]!==mergedRows[i]){ changed=true; break; } } }
       if(!changed) return;
       insState[t]={rows:insDedup_(mergedRows.concat(keep))};
+      try{ insBaseSet_(t, insState[t].rows.filter(function(r){ return r && r._id && cloudById[r._id]===r; })); }catch(_){}   // 서버본으로 받은 행만 기준으로
       if(insMetaByType[t]){ if(!insMetaByType[t].date && data.date) insMetaByType[t].date=data.date; if(!insMetaByType[t].inspector && data.inspector) insMetaByType[t].inspector=data.inspector; }
       if(t===insType){ insSyncMetaInputs(); insUpdateDayFilter(); insRender(); }
       if(typeof insSaveLocalNow==="function") insSaveLocalNow(); else insSaveLocal();
@@ -36283,7 +36306,7 @@ function insCloudLoad(){
        if(data && Array.isArray(data.rows)){
          var when=data.savedAt?new Date(data.savedAt).toLocaleString("ko-KR"):"-";
          if(!confirm("["+label+"] 공유 저장본을 불러오면 현재 ["+label+"] 작성분을 덮어씁니다. 진행할까요?\n(저장 시각: "+when+")")){ insSetStatus(""); return; }
-         insState[t]={rows:insDedup_(insEnsureIds_(data.rows))}; try{ insSavedSigSet_(t); }catch(_){}
+         insState[t]={rows:insDedup_(insEnsureIds_(data.rows))}; insBaseReset_(t, insState[t].rows); try{ insSavedSigSet_(t); }catch(_){}
          if(insMetaByType[t]){ var __prevIbd=insMetaByType[t].inspByDate||{}; insMetaByType[t]={inspector:data.inspector||"",date:data.date||"",inspByDate:__prevIbd}; }
          insSyncMetaInputs();
          insRender(); insSaveLocal();
