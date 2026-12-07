@@ -10039,6 +10039,22 @@ function dispatchInspProjSet_(){
   return set;
 }
 
+// [추가] 달력에 '검수'로 잡힌 PROJECT라도 'ORDER별로 검수 없이 분출' 지정 가능 (예: 1차 검수 후 2차 추가분) — 공유 저장(모든 PC 같음)
+var __dispNoInsp={}, __dispNoInspAt=0;
+function dispNoInspOn_(o){ var x=__dispNoInsp[String(o||"").trim()]; return !!(x && x.on); }
+function dispNoInspMerge_(m){ Object.keys(m||{}).forEach(function(k){ var x=m[k]; if(x && (!__dispNoInsp[k] || (x.ts||0)>(__dispNoInsp[k].ts||0))) __dispNoInsp[k]=x; }); }
+function dispNoInspLoad_(cb){ __dispNoInspAt=Date.now(); if(typeof qShareLoad_!=="function"){ return; }
+  try{ qShareLoad_("dispatchNoInsp", function(v){ var b=JSON.stringify(__dispNoInsp); dispNoInspMerge_(v&&v.orders); if(JSON.stringify(__dispNoInsp)!==b) cb&&cb(); }); }catch(_){} }
+function dispNoInspSet_(orders, on){ var now=Date.now(), who=(typeof ftWho_==="function")?ftWho_():"";
+  orders.forEach(function(o){ __dispNoInsp[o]={ on:!!on, ts:now, by:who }; });
+  var mine=JSON.parse(JSON.stringify(__dispNoInsp)), save=function(){ if(typeof qShareSave_==="function") qShareSave_("dispatchNoInsp", { orders:__dispNoInsp }); };
+  try{ qShareLoad_("dispatchNoInsp", function(v){ dispNoInspMerge_(v&&v.orders); dispNoInspMerge_(mine); save(); }); }catch(_){ save(); }
+  renderDispatchList(); }
+function dispNoInspAdd_(){ var l=(window.__dispInspSkip||[]).map(function(x){ return x.orderNo; }); if(!l.length) return;
+  if(!confirm("검수 없이 분출LIST에 넣을까요?\n\n"+l.join(", ")+"\n\n(일정 달력의 검수는 그대로 두고, 이 ORDER만 분출LIST에 나옵니다. 비고의 ↩ 로 되돌릴 수 있습니다)")) return;
+  dispNoInspSet_(l, true); }
+function dispNoInspUndo_(o){ if(!confirm(o+" 을(를) 다시 검수 대상으로 되돌릴까요? (분출LIST에서 빠집니다)")) return; dispNoInspSet_([o], false); }
+
 // 분출 대상 행 생성: 유진테크 + 최종납기[시작~종료] + 수량>0 + (mainData는 이미 PR·PO 필터됨) + 검수 제외 (+선택 검색어)
 function dispatchBuildRows_(startD, endD, q, shipRows){
   var md=(typeof mainData!=="undefined"&&mainData)?mainData:[];
@@ -10053,6 +10069,7 @@ function dispatchBuildRows_(startD, endD, q, shipRows){
     return queries.some(function(sq){ var SQ=sq.toUpperCase(); return o===sq || o.indexOf(sq+"-")===0 || (sq.length>=3 && ((pj && pj.indexOf(SQ)>=0) || (dr && dr.indexOf(SQ)>=0))); }); };
   var __excl=[]; var __ex=function(r,why){ if(__excl.length<30 && __qHit(r)) __excl.push({ orderNo:String(r.orderNo||""), why:why }); return false; };
   if(typeof window!=="undefined") window.__dispatchExcluded=__excl;
+  var __skip=[]; if(typeof window!=="undefined") window.__dispInspSkip=__skip;   // [추가] 검수 PROJECT라 빠진 ORDER (검색했을 때만)
 
   var matched=md.filter(function(r){
     if((Number(r.qty)||0)<=0) return __ex(r,"수량 0");
@@ -10063,7 +10080,8 @@ function dispatchBuildRows_(startD, endD, q, shipRows){
     if(startD && due<startD) return __ex(r,"최종납기 "+due+" — 조회 기간 밖");
     if(endD && due>endD) return __ex(r,"최종납기 "+due+" — 조회 기간 밖");                                             // 최종납기 [시작~종료]
     var pjBase=dispatchProjBase_(r.vendor);                                         // 일정 달력 검수 잡힌 PROJECT 제외(기준키 매칭)
-    if(pjBase && inspSet[pjBase]) return __ex(r,"일정 달력에 '검수'로 잡힌 PROJECT("+pjBase+") → 검수LIST에 표시");
+    if(pjBase && inspSet[pjBase] && !dispNoInspOn_(r.orderNo)){ if(__qHit(r) && __skip.length<60) __skip.push({ orderNo:String(r.orderNo||"").trim(), pj:pjBase }); return false; }
+    if(pjBase && inspSet[pjBase] && false) return __ex(r,"일정 달력에 '검수'로 잡힌 PROJECT("+pjBase+") → 검수LIST에 표시");
     if(queries.length){                                                             // 선택 검색: ORDER / PROJECT / 기존도번
       var o=String(r.orderNo||"").trim();
       var pj=String(r.vendor||"").trim().toUpperCase();
@@ -10127,7 +10145,7 @@ function dispatchBuildRows_(startD, endD, q, shipRows){
     else if(stockQty>0){ note=(lastLoc?lastLoc:"X")+"("+stockQty+")"; }
     return { orderNo:orderNo, project:project, vendorName:String(m.vendorName||""), name:name, qty:qty, done:done, lack:lack, sn:insplistSnLabel_(orderNo, iv, shipRows, sns).join(", "),
              status:m.status||"", oldDraw:m.oldDrawingNo||"", due:m.dueDate||"", loc:(locMap[partNo]||""),
-             partNo:partNo, stockQty:stockQty, lastLoc:lastLoc, dispatched:dispatched, po:(m.prpo!=null?String(m.prpo):""), note:note };
+             partNo:partNo, stockQty:stockQty, lastLoc:lastLoc, dispatched:dispatched, po:(m.prpo!=null?String(m.prpo):""), note:note, noInsp:dispNoInspOn_(orderNo) && !!inspSet[dispatchProjBase_(m.vendor)] };
   }).filter(function(r){
     var __ok=window.__dispAllStates || qlistStateOk_("dispatch", r); /* [수정] 라벨 찾기는 완료 여부와 관계없이 */ if(!__ok && queries.length && __excl.length<30) __excl.push({ orderNo:r.orderNo, why:"완료 여부 필터(전체/미완료만/완료만)에 걸림" }); return __ok;   // 전체 / 미완료만 / 완료만
   }).sort(function(a,b){
@@ -10208,12 +10226,19 @@ function renderDispatchList(){
     window.__dispatchLoadedAt=nowT;
     dispatchLoadDispatched_(function(){ renderDispatchList(); });
   }
+  if((nowT-__dispNoInspAt)>30000) dispNoInspLoad_(function(){ renderDispatchList(); });   // [추가] 검수 없이 분출 지정 목록
   var td='padding:6px 6px;border:1px solid #E1E8F0;';
   var paint=function(shipRows){
     var rows=dispatchBuildRows_(startD, endD, q, shipRows);
     var __exl=[];   /* [수정] "검색어와 맞지만 빠진 항목(납품완료 등)" 안내 숨김 — 필요 없다는 요청. 다시 보려면 (window.__dispatchExcluded||[]) 로 되돌림 */
     var __exRow=__exl.length?('<tr><td colspan="13" style="text-align:left;color:#7A4A00;background:#FFF8E6;padding:10px 14px;font-size:12.5px;line-height:1.7;"><b>ⓘ 검색어와 맞지만 분출LIST에서 빠진 항목 '+__exl.length+'건</b><br>'
       +__exl.map(function(x){ return '· <b>'+qcEsc(x.orderNo)+'</b> — '+qcEsc(x.why); }).join('<br>')+'</td></tr>'):'';
+    var __sk=window.__dispInspSkip||[], __pjs={}; __sk.forEach(function(x){ __pjs[x.pj]=1; });
+    if(__sk.length) __exRow+='<tr><td colspan="13" style="text-align:left;color:#7A4A00;background:#FFF8E6;padding:10px 14px;font-size:12.5px;line-height:1.7;">'
+      +'<b>ⓘ 일정 달력에 검수로 잡힌 PROJECT('+qcEsc(Object.keys(__pjs).join(", "))+')라 빠진 항목 '+__sk.length+'건</b> — 검수LIST에 나옵니다<br>'
+      +qcEsc(__sk.map(function(x){ return x.orderNo; }).join(", "))
+      +'<br><button type="button" onclick="dispNoInspAdd_()" style="margin-top:6px;background:#0B5CAB;color:#fff;border:none;border-radius:8px;padding:6px 14px;font-weight:700;cursor:pointer;">📤 검수 없이 분출LIST에 넣기</button>'
+      +' <span style="color:#8A93A6;">1차 검수 후 추가분처럼 검수를 안 받는 ORDER일 때만 누르세요</span></td></tr>';
     if(!rows.length && __exRow){ body.innerHTML=__exRow; return; }
     if(!rows.length){ body.innerHTML='<tr><td colspan="13" style="text-align:center;color:#8A93A6;padding:18px;">해당 조건(유진테크 · 최종납기 '+qcEsc(startD||"~")+" ~ "+qcEsc(endD||"~")+')에 표시할 항목이 없습니다. (MAIN 대시보드를 먼저 한 번 열어 데이터를 불러오세요)</td></tr>'; return; }
     var tooMany=(typeof window!=="undefined" && window.__dispatchTooMany);
@@ -10228,6 +10253,7 @@ function renderDispatchList(){
       if(r.note==="납기분출"){ noteHtml='<span style="color:#0B5CAB;font-weight:700;">납기분출</span>'; }
       else if(r.note && r.note.charAt(0)==="X"){ noteHtml='<span style="color:#B0662A;font-weight:700;" title="위치 미지정 · 재고 보유중">'+qcEsc(r.note)+'</span>'; }
       else if(r.note){ noteHtml='<span style="color:#0B5CAB;font-weight:600;">📍'+qcEsc(r.note)+'</span>'; }
+      if(r.noInsp) noteHtml+=(noteHtml?'<br>':'')+'<span style="color:#7A4A00;font-weight:700;font-size:11.5px;white-space:nowrap;" title="검수 PROJECT지만 검수 없이 분출로 지정됨">검수 없이 <button type="button" onclick="dispNoInspUndo_(\''+qcEsc(r.orderNo)+'\')" title="검수 대상으로 되돌리기" style="border:1px solid #E0B97A;background:#FFF8E6;color:#7A4A00;border-radius:6px;padding:0 6px;cursor:pointer;font-weight:800;">↩</button></span>';
       return '<tr>'
         +'<td style="'+td+'text-align:center;"><input type="checkbox" class="dispatch-chk" data-order="'+qcEsc(r.orderNo)+'" data-part="'+qcEsc(r.partNo)+'"'+(__dispatchSel[r.orderNo]?' checked':'')+' style="width:15px;height:15px;cursor:pointer;"></td>'
         +'<td style="'+td+'text-align:center;font-weight:700;">'+qcEsc(r.orderNo)+'</td>'
