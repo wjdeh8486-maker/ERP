@@ -3098,7 +3098,7 @@ var QMS_GS_URL = "https://script.google.com/macros/s/AKfycbyGUt0yGmidzisFSPjwb2X
         <span id="insrep-segWrap" class="ins-seg" title="금일 입력한 행과, 전날까지 부적합인데 조치완료일이 비어 넘어온 행을 나눠 보기"></span>
         <span style="display:inline-flex;align-items:center;gap:6px;">
           <span style="font-size:12px;color:#5A6478;font-weight:700;">🔎 도번</span>
-          <input type="text" id="insrep-drawSearch" placeholder="도번 검색 후 Enter" autocomplete="off" style="width:150px;padding:7px 9px;border:1px solid #0B5CAB;border-radius:7px;font-size:12px;">
+          <input type="text" id="insrep-drawSearch" placeholder="도번 검색 · NCR QR 찍기" title="도번을 입력하고 Enter — 또는 NCR의 MES QR을 스캐너로 찍으면 그 부적합 행을 찾아갑니다" autocomplete="off" style="width:150px;padding:7px 9px;border:1px solid #0B5CAB;border-radius:7px;font-size:12px;">
           <button type="button" id="insrep-drawClear" title="검색 지우기" style="background:#EEF3FA;border:1px solid #C9D3E0;border-radius:7px;padding:6px 8px;cursor:pointer;font-size:12px;">✕</button>
         </span>
         <span id="insrep-outWrap" style="display:none;align-items:center;gap:6px;">
@@ -32543,7 +32543,9 @@ function insInit(){
   var __df=document.getElementById("insrep-dayFilter"); if(__df) __df.addEventListener("change",function(){ insDayFilter=this.value; insShowAllRows=false; if(insDayFilter!=="all" && insType!=="processin" && insMetaByType[insType]){ insMetaByType[insType].date=insDayFilter; insMetaByType[insType].dateOn=insToday_(); insSyncMetaInputs(); } insRender(); insSaveLocal(); });
   var __ds=document.getElementById("insrep-drawSearch"); if(__ds){
     // 글자마다 렌더하면 누적 데이터에서 버벅임 → 엔터 또는 포커스 아웃(blur) 시에만 검색
-    var __doSearch=function(){ if(insDrawSearch!==__ds.value){ insDrawSearch=__ds.value; insRender(); } };
+    var __doSearch=function(){ var v=String(__ds.value||"").trim();
+      if(/^PM\d{5,}$/i.test(v)){ insNcrQrFind_(v); return; }   // [추가] NCR의 MES QR(생산지시번호) → 그 부적합 행 찾기
+      if(insDrawSearch!==__ds.value){ insDrawSearch=__ds.value; insRender(); } };
     __ds.addEventListener("keydown",function(e){ if(e.key==="Enter"){ e.preventDefault(); __doSearch(); } });
     __ds.addEventListener("change",__doSearch);   // 포커스 벗어날 때
   }
@@ -35367,6 +35369,55 @@ function defectHistExcel_(rows){
   var d=new Date(), tag=d.getFullYear()+("0"+(d.getMonth()+1)).slice(-2)+("0"+d.getDate()).slice(-2);
   try{ if(typeof insWriteXlsx==="function"){ insWriteXlsx(wb,"부적합_종결이력_"+tag+".xlsx"); return; } }catch(e){}
   XLSX.writeFile(wb,"부적합_종결이력_"+tag+".xlsx");
+}
+// [추가] NCR 엑셀의 MES QR(생산지시번호)로 검사일보 부적합 행 찾기
+//  생산지시번호 → 생산공정현황의 도면번호·관리번호-순번 → 검사일보(수입·출하·측정실) 부적합 행
+//  맞는 순서: ① 그 행의 스캔값 = 생산지시번호 ② 출고NO = 관리번호-순번 ③ 같은 도번 / 미조치가 먼저
+function insNcrQrFind_(code){
+  var go=function(){
+    var n=ncrMesN_(code), P=(typeof processData!=="undefined"&&processData)||[], p=null;
+    for(var i=0;i<P.length;i++){ if(P[i] && ncrMesN_(P[i]["생산지시번호"])===n){ p=P[i]; break; } }
+    if(!p){ alert("생산지시번호 "+code+" 를 MES(생산공정현황)에서 찾지 못했습니다.\n(MES 데이터가 최신이 아니거나 다른 QR일 수 있습니다)"); return; }
+    var info=ncrMesRow_(p), draw=String(p["도면번호"]||"").trim(), dU=draw.toUpperCase(), ctrlU=info.ctrl.toUpperCase();
+    if(!draw){ alert(code+" 의 도면번호가 MES에 없습니다."); return; }
+    var hits=[];
+    ["incoming","shipping","measureS","measureL"].forEach(function(t){
+      ((insState[t]&&insState[t].rows)||[]).forEach(function(r,ri){
+        if(String(r.draw||"").trim().toUpperCase()!==dU) return;
+        var d=insRowDefect_(t,r); if(!d) return;
+        var sc=(ncrMesN_(r.scanCode)===n)?3:0, outs=String(r.outNo||"").toUpperCase().split(/[,\/\s]+/);
+        if(!sc && ctrlU && outs.indexOf(ctrlU)>=0) sc=2;
+        hits.push({ t:t, ri:ri, r:r, d:d, sc:sc, open:String(r.actDate||"").trim()==="" });
+      });
+    });
+    hits.sort(function(a,b){ return (b.open-a.open) || (b.sc-a.sc) || String(b.r.insDate||"").localeCompare(String(a.r.insDate||"")); });
+    var ds=document.getElementById("insrep-drawSearch"); if(ds) ds.value="";
+    if(!hits.length){ alert("MES "+code+" ("+info.ctrl+" · 도번 "+draw+")\n\n검사일보(최근 데이터)에 이 도번의 부적합 행이 없습니다."); return; }
+    if(hits.length===1){ insNcrQrJump_(hits[0], draw); return; }
+    var esc=insEsc, ov=document.getElementById("insncrq-ov");
+    if(!ov){ ov=document.createElement("div"); ov.id="insncrq-ov"; ov.style.cssText="position:fixed;inset:0;z-index:2147483200;background:rgba(15,23,42,0.5);display:flex;align-items:flex-start;justify-content:center;padding:30px 12px;"; ov.addEventListener("click",function(e){ if(e.target===ov) ov.style.display="none"; }); document.body.appendChild(ov); }
+    ov.innerHTML='<div style="background:#fff;width:100%;max-width:720px;max-height:85vh;border-radius:14px;display:flex;flex-direction:column;box-shadow:0 12px 50px rgba(0,0,0,.35);">'
+      +'<div style="padding:12px 14px;border-bottom:1px solid #E6EBF2;display:flex;justify-content:space-between;align-items:center;gap:8px;"><div><b style="color:#8A1F1F;font-size:15px;">🔎 NCR QR → 부적합 행</b><div style="font-size:12px;color:#5A6478;margin-top:2px;">MES '+esc(code)+' · '+esc(info.ctrl)+' · 도번 <b>'+esc(draw)+'</b> — '+hits.length+'건</div></div><button type="button" id="insncrq-x" style="border:none;background:#F0F4F8;border-radius:9px;width:34px;height:34px;font-size:16px;cursor:pointer;flex:none;">✕</button></div>'
+      +'<div style="overflow:auto;padding:8px 12px 14px;"><table style="border-collapse:collapse;width:100%;font-size:12.5px;"><thead><tr>'+['유형','검사일','S/N','부적합','상태',''].map(function(h){ return '<th style="border:1px solid #C9D3E0;background:#EEF3FA;padding:6px;white-space:nowrap;">'+h+'</th>'; }).join("")+'</tr></thead><tbody>'
+      +hits.map(function(h,k){ return '<tr style="'+(h.sc?'background:#FFF8E6;':'')+'">'
+        +'<td style="border:1px solid #E6EBF2;padding:6px;white-space:nowrap;">'+esc(insTypeLabel(h.t))+'</td>'
+        +'<td style="border:1px solid #E6EBF2;padding:6px;white-space:nowrap;text-align:center;">'+esc(String(h.r.insDate||"").slice(0,10))+'</td>'
+        +'<td style="border:1px solid #E6EBF2;padding:6px;">'+esc(h.r.sn||"")+'</td>'
+        +'<td style="border:1px solid #E6EBF2;padding:6px;color:#8A1F1F;">'+esc(h.d.types)+(h.sc===3?' <b style="color:#B54708;" title="검사일보 스캔값이 이 생산지시번호">· 스캔 일치</b>':h.sc===2?' <b style="color:#B54708;" title="출고NO가 이 관리번호">· 출고NO 일치</b>':'')+'</td>'
+        +'<td style="border:1px solid #E6EBF2;padding:6px;white-space:nowrap;text-align:center;'+(h.open?'color:#B42318;font-weight:800;">미조치':'color:#1E7A46;">조치 '+esc(String(h.r.actDate||"").slice(5)))+'</td>'
+        +'<td style="border:1px solid #E6EBF2;padding:6px;text-align:center;"><button type="button" data-k="'+k+'" style="background:#0B5CAB;color:#fff;border:none;border-radius:7px;padding:5px 10px;font-weight:700;cursor:pointer;white-space:nowrap;">이동</button></td></tr>'; }).join("")
+      +'</tbody></table></div></div>';
+    ov.style.display="flex";
+    document.getElementById("insncrq-x").onclick=function(){ ov.style.display="none"; };
+    ov.querySelectorAll("[data-k]").forEach(function(b){ b.onclick=function(){ ov.style.display="none"; insNcrQrJump_(hits[+b.getAttribute("data-k")], draw); }; });
+  };
+  if(typeof scanEnsureProcessData==="function") scanEnsureProcessData().then(go, go); else go();
+}
+function insNcrQrJump_(h, draw){
+  insType=h.t; var sel=document.getElementById("insrep-typeSel"); if(sel) sel.value=h.t; try{ insSyncMetaInputs(); }catch(_){}
+  insOutSearch=""; insDrawSearch=draw; var ds=document.getElementById("insrep-drawSearch"); if(ds) ds.value=draw; insShowAllRows=true; insRender();
+  try{ insSetStatus("🔎 NCR QR → "+insTypeLabel(h.t)+" "+String(h.r.insDate||"").slice(0,10)+" · "+draw+(h.r.sn?(" · S/N "+h.r.sn):"")+" (✕로 검색 지우기)"); }catch(_){}
+  setTimeout(function(){ try{ if(typeof insTapPinScrollTo_==="function") insTapPinScrollTo_(h.ri); var tr=document.getElementById("insrep-tr-"+h.ri); if(tr){ try{ tr.scrollIntoView({block:"center"}); }catch(_){} tr.style.outline="3px solid #D92D20"; tr.style.outlineOffset="-3px"; setTimeout(function(){ tr.style.outline=""; }, 5000); } }catch(_){} }, 150);
 }
 function insUnresolvedList_(useSrc){
   var out=[], seen={};
