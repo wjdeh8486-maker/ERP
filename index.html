@@ -6543,8 +6543,55 @@ function mainGetPrintListRows(){
 const MAIN_CUST_HEAD = ["제품상태","현재진행공정","ORDER NO.","구매 담당","WBS element","Purch.Req.","Purch.Doc.","Material","Document","Size/dimensions","Short Text","VendorDes.","Release Date(PO)","PO Qty","납기일정","미입고수량","코미코인계","최종납기","특이사항","지연일수(금일)"];
 const MAIN_CUST_DOC_IDX = 8, MAIN_CUST_DATE_IDX = [14], MAIN_CUST_LATE_IDX = 19, MAIN_CUST_CLEAN_RGB = "0EA5E9";
 function mainCustIsClean_(r){ try{ return (typeof labelIsClean_==="function") ? labelIsClean_(r) : /세\s*정/.test(String(r.vendorName||"").replace(/세\s*정\s*[\(（\[]\s*[xX×✕✗]\s*[\)）\]]/g,"")); }catch(_){ return false; } }
+/* [추가] 엑셀에 QR 그림 넣기 — xlsx-js-style은 그림을 못 쓰므로 만든 xlsx 안에 그림(drawing) 파일을 직접 추가
+   · QR은 이 PC에서 만듦(qrcode-generator) → 실패하면 QR 서비스(api.qrserver.com)에서 받음 */
+function qmsQrLib_(){ return new Promise(function(res){ if(window.qrcode) return res(true); var sc=document.createElement("script"); sc.src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"; sc.onload=function(){ res(!!window.qrcode); }; sc.onerror=function(){ res(false); }; document.head.appendChild(sc); }); }
+function qmsQrPng_(txt, sc){ txt=String(txt||""); sc=sc||4;
+  try{ if(window.qrcode){ var q=window.qrcode(0,"M"); q.addData(txt); q.make(); var n=q.getModuleCount(), m=2, sz=(n+m*2)*sc, cv=document.createElement("canvas"); cv.width=cv.height=sz; var g=cv.getContext("2d");
+      g.fillStyle="#fff"; g.fillRect(0,0,sz,sz); g.fillStyle="#000"; for(var r=0;r<n;r++) for(var c=0;c<n;c++) if(q.isDark(r,c)) g.fillRect((c+m)*sc,(r+m)*sc,sc,sc);
+      return new Promise(function(res,rej){ cv.toBlob(function(b){ if(!b) return rej(); b.arrayBuffer().then(function(a){ res(new Uint8Array(a)); }, rej); }, "image/png"); }); } }catch(_){}
+  return fetch("https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=6&data="+encodeURIComponent(txt)).then(function(r){ if(!r.ok) throw 0; return r.arrayBuffer(); }).then(function(a){ return new Uint8Array(a); }); }
+// imgs: [{ r:시트 행(0부터), c:열(0부터), png:Uint8Array, px:크기, ox,oy:칸 안 여백 }] — 같은 png 객체는 한 번만 저장
+function qmsXlsxAddImgs_(cfb, imgs){
+  if(!imgs || !imgs.length) return;
+  var dec=new TextDecoder(), enc=new TextEncoder(), E=9525;
+  var find=function(p){ for(var i=0;i<cfb.FullPaths.length;i++){ if(cfb.FullPaths[i].replace(/^.*?\/(?=xl\/|\[Content)/,"")===p || cfb.FullPaths[i].slice(-p.length-1)==="/"+p) return cfb.FileIndex[i]; } return null; };
+  var put=function(p, data){ var u=(typeof data==="string")?enc.encode(data):data, f=find(p); if(f){ f.content=u; f.size=u.length; } else XLSX.CFB.utils.cfb_add(cfb, "/"+p, u); };
+  var get=function(p){ var f=find(p); return f?dec.decode(f.content):null; };
+  var media=[], mi=new Map();
+  imgs.forEach(function(im){ if(!mi.has(im.png)){ mi.set(im.png, media.length+1); media.push(im.png); } });
+  media.forEach(function(u,i){ put("xl/media/qmsqr"+(i+1)+".png", u); });
+  var rels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    +media.map(function(u,i){ return '<Relationship Id="rId'+(i+1)+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/qmsqr'+(i+1)+'.png"/>'; }).join("")+'</Relationships>';
+  var dw='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+    +imgs.map(function(im,k){ var px=im.px||50, ox=im.ox||6, oy=im.oy||3, id=k+2;
+      if(im.one) return '<xdr:oneCellAnchor><xdr:from><xdr:col>'+im.c+'</xdr:col><xdr:colOff>'+(ox*E)+'</xdr:colOff><xdr:row>'+im.r+'</xdr:row><xdr:rowOff>'+(oy*E)+'</xdr:rowOff></xdr:from><xdr:ext cx="'+(px*E)+'" cy="'+(px*E)+'"/>'
+        +'<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="'+id+'" name="QR '+(k+1)+'"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>'
+        +'<xdr:blipFill><a:blip r:embed="rId'+mi.get(im.png)+'"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>'
+        +'<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+(px*E)+'" cy="'+(px*E)+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>';
+      return '<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>'+im.c+'</xdr:col><xdr:colOff>'+(ox*E)+'</xdr:colOff><xdr:row>'+im.r+'</xdr:row><xdr:rowOff>'+(oy*E)+'</xdr:rowOff></xdr:from>'
+        +'<xdr:to><xdr:col>'+im.c+'</xdr:col><xdr:colOff>'+((ox+px)*E)+'</xdr:colOff><xdr:row>'+im.r+'</xdr:row><xdr:rowOff>'+((oy+px)*E)+'</xdr:rowOff></xdr:to>'
+        +'<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="'+id+'" name="QR '+(k+1)+'"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>'
+        +'<xdr:blipFill><a:blip r:embed="rId'+mi.get(im.png)+'"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>'
+        +'<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+(px*E)+'" cy="'+(px*E)+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>'; }).join("")
+    +'</xdr:wsDr>';
+  put("xl/drawings/qmsdrawing1.xml", dw); put("xl/drawings/_rels/qmsdrawing1.xml.rels", rels);
+  var RT='<Relationship Id="rIdQmsDw" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/qmsdrawing1.xml"/>';
+  var sr=get("xl/worksheets/_rels/sheet1.xml.rels");
+  put("xl/worksheets/_rels/sheet1.xml.rels", sr?sr.replace("</Relationships>", RT+"</Relationships>"):('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+RT+'</Relationships>'));
+  var sx=get("xl/worksheets/sheet1.xml");
+  if(sx.indexOf('xmlns:r=')<0) sx=sx.replace(/<worksheet\b/, '<worksheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"');
+  var tail=sx.match(/<(legacyDrawing|legacyDrawingHF|picture|oleObjects|controls|webPublishItems|tableParts|extLst)\b/);
+  sx=tail?sx.replace(tail[0], '<drawing r:id="rIdQmsDw"/>'+tail[0]):sx.replace("</worksheet>", '<drawing r:id="rIdQmsDw"/></worksheet>');
+  put("xl/worksheets/sheet1.xml", sx);
+  var ct=get("[Content_Types].xml");
+  if(!/Extension="png"/i.test(ct)) ct=ct.replace(/(<Types[^>]*>)/, '$1<Default Extension="png" ContentType="image/png"/>');
+  ct=ct.replace("</Types>", '<Override PartName="/xl/drawings/qmsdrawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>');
+  put("[Content_Types].xml", ct); }
+// ORDER NO.(관리번호-순번) → MES 생산지시번호
+function mainCustMesMap_(){ var m={}; ((typeof processData!=="undefined"&&processData)||[]).forEach(function(p){ var c=String(p["관리번호"]||"").trim(), q=String(p["순번"]||"").trim(), no=String(p["생산지시번호"]||"").trim(); if(c&&q&&no) m[(c+"-"+q).toUpperCase()]=no; }); return m; }
 // [추가] xlsx-js-style은 !pageSetup(용지 방향·맞춤)을 파일에 쓰지 않음 → 만든 xlsx의 시트 XML에 직접 넣어 저장
-function qmsXlsxSaveLandscape_(wb, filename, orient){   // [변경] orient 생략 시 기존과 같이 가로
+function qmsXlsxSaveLandscape_(wb, filename, orient, hook){   // [변경] orient 생략 시 기존과 같이 가로 · hook(cfb) = 저장 직전 파일 안을 더 고칠 때(그림 넣기 등)
   try{
     const arr = XLSX.write(wb, { type:"array", bookType:"xlsx" });
     const cfb = XLSX.CFB.read(new Uint8Array(arr), { type:"array" });
@@ -6557,6 +6604,7 @@ function qmsXlsxSaveLandscape_(wb, filename, orient){   // [변경] orient 생�
       x = x.replace(/(<pageMargins[^>]*\/>)/, "$1<pageSetup paperSize=\"9\" orientation=\""+(orient||"landscape")+"\" fitToWidth=\"1\" fitToHeight=\"0\"/>");
       f.content = enc.encode(x); f.size = f.content.length;
     });
+    if(typeof hook==="function") hook(cfb);
     const out = XLSX.CFB.write(cfb, { fileType:"zip", type:"array", compression:true });
     const blob = new Blob([out], { type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = filename; document.body.appendChild(a); a.click();
@@ -6613,15 +6661,20 @@ document.getElementById("main-printBtn").addEventListener("click", ()=>cleanEnsu
   `;
   window.print();
 }, "인쇄 준비 중...")));
-document.getElementById("main-listDownloadBtn").addEventListener("click", ()=>cleanEnsureLoaded_(()=>runBusy(()=>{
+document.getElementById("main-listDownloadBtn").addEventListener("click", ()=>cleanEnsureLoaded_(()=>runBusy(()=>((typeof scanEnsureProcessData==="function")?scanEnsureProcessData():Promise.resolve()).then(()=>{   // [추가] MES 생산공정현황 먼저(U열 QR용)
   const filtered = mainGetPrintListRows();
-  const aoa = [MAIN_CUST_HEAD.slice()];
+  const aoa = [MAIN_CUST_HEAD.slice().concat(["MES QR"])];   // [추가] U열 = MES QR (생산지시번호)
   const cleanRows = [];
-  filtered.forEach(r=>{ aoa.push(mainCustRow_(r)); cleanRows.push(mainCustIsClean_(r)); });
+  const __mm = mainCustMesMap_(), mesNos = [];   // 납품완료(미입고 0)는 QR 안 넣음
+  filtered.forEach(r=>{ const open=String(r.shipped||"").trim()!=="납품완료", no=open?(__mm[String(r.orderNo||"").trim().toUpperCase()]||""):""; mesNos.push(no); aoa.push(mainCustRow_(r).concat([no])); cleanRows.push(mainCustIsClean_(r)); });
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws['!margins'] = {left:0.25,right:0.25,top:0.4,bottom:0.4,header:0.2,footer:0.2};
-  ws['!cols'] = [{wch:8},{wch:16},{wch:12},{wch:9},{wch:18},{wch:11},{wch:13},{wch:11},{wch:15},{wch:20},{wch:28},{wch:11},{wch:13},{wch:7},{wch:11},{wch:8},{wch:11},{wch:11},{wch:14},{wch:9}];
+  ws['!cols'] = [{wch:8},{wch:16},{wch:12},{wch:9},{wch:18},{wch:11},{wch:13},{wch:11},{wch:15},{wch:20},{wch:28},{wch:11},{wch:13},{wch:7},{wch:11},{wch:8},{wch:11},{wch:11},{wch:14},{wch:9},{wch:10}];
   styleAoaSheet(ws, { headerRows:[0] });
+  // [추가] U열: QR 그림이 들어갈 만큼 행 높이를 키우고, 번호 글씨는 칸 아래쪽에 작게
+  ws['!rows'] = [{}].concat(mesNos.map(no=>no?{hpt:58}:{}));
+  mesNos.forEach((no,k)=>{ if(!no) return; const ref=XLSX.utils.encode_cell({r:k+1, c:20}), cell=ws[ref]; if(!cell) return; const st=cell.s||{};
+    cell.s=Object.assign({}, st, { font:Object.assign({}, st.font||{}, { sz:7, color:{ rgb:"475467" } }), alignment:Object.assign({}, st.alignment||{}, { horizontal:"center", vertical:"bottom" }) }); });
   // 세정품: 납기일정·최종납기 진한 하늘색 (styleAoaSheet 서식 위에 글자만 덮어씀)
   for(let k=1;k<aoa.length;k++){ if(aoa[k][MAIN_CUST_LATE_IDX]==="") continue; const ref=XLSX.utils.encode_cell({r:k, c:MAIN_CUST_LATE_IDX}); const cell=ws[ref]; if(!cell) continue;
     const st=cell.s||{}; cell.s=Object.assign({}, st, { font:Object.assign({}, st.font||{}, { bold:true, color:{ rgb:"C0392B" } }) }); }   // 지연일수 빨간 굵게
@@ -6630,8 +6683,16 @@ document.getElementById("main-listDownloadBtn").addEventListener("click", ()=>cl
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "발주 현황");
   const dateStr = new Date().toISOString().slice(0,10);
-  qmsXlsxSaveLandscape_(wb, `발주현황_${dateStr}.xlsx`);   // A4 가로 · 가로 1페이지 맞춤
-}, "엑셀 생성 중...")));
+  // [추가] MES QR 그림 만들기(같은 번호는 한 번) → 파일 저장 때 U열에 넣음
+  let uniq = Array.from(new Set(mesNos.filter(Boolean))); const png = {};
+  if(uniq.length>1500 && !confirm("MES QR 그림이 "+uniq.length+"개입니다. 파일이 커지고 시간이 걸립니다(1~2분).\n\n[확인] QR 그림 넣기 · [취소] 생산지시번호 글자만 (검색으로 범위를 줄이면 빨라집니다)")) uniq=[];
+  return qmsQrLib_().then(()=>Promise.all(uniq.map(no=>qmsQrPng_(no).then(u=>{ png[no]=u; }).catch(()=>{})))).then(()=>{
+    const imgs = []; mesNos.forEach((no,k)=>{ if(no && png[no]) imgs.push({ r:k+1, c:20, png:png[no], px:52, ox:10, oy:3 }); });
+    const miss = uniq.length - Object.keys(png).length;
+    qmsXlsxSaveLandscape_(wb, `발주현황_${dateStr}.xlsx`, undefined, cfb=>qmsXlsxAddImgs_(cfb, imgs));   // A4 가로 · 가로 1페이지 맞춤
+    if(miss>0) setTimeout(()=>alert("MES QR "+miss+"개를 만들지 못했습니다 (인터넷 연결 확인). 그 칸은 생산지시번호 글자만 들어갑니다."), 300);
+  });
+}), "엑셀 생성 중 (MES QR 포함)...")));
 // 검색 버튼을 누르면 잠시 "검색 중..." 표시를 보여주고, 실제 검색(무거울 수 있는 필터링/렌더링)은
 // 화면이 그 표시를 그릴 시간을 준 다음 실행합니다.
 function withSearchIndicator(btn, fn){
@@ -34932,6 +34993,7 @@ function insMakeNcrXlsx_(d){
   ws["A5"]=C("item number",{bold:true,align:"center",fill:"EEF3FA"}); ws["B5"]=C(d.part,{align:"center",bold:true});
   ws["E5"]=C("Register",{bold:true,align:"center",fill:"EEF3FA"}); ws["F5"]=C(d.reg,{align:"center"});
   ws["A7"]=C("Incoming\nRejection\nContents",{bold:true,align:"center",fill:"EEF3FA"}); ws["C7"]=C(d.content,{bold:true,color:"8A1F1F"});
+  if(d.mes){ ws["G7"]=C("MES "+d.mes,{sz:7,color:"475467"}); ws["G7"].s.alignment={ vertical:"bottom", horizontal:"center", wrapText:true }; }   // [추가] MES QR 칸 (그림은 저장할 때 넣음)
   ws["A11"]=C("Incoming Rejection Contents and Photos",{bold:true,align:"center",fill:"EEF3FA"});
   ws["A12"]=C("",{});   // 사진 영역(A12:H33) — 엑셀에서 사진 삽입
   ws["A35"]=C("부적합 업체",{bold:true,align:"center",fill:"EEF3FA"}); ws["B35"]=C(d.vendor,{align:"center"});
@@ -34943,15 +35005,28 @@ function insMakeNcrXlsx_(d){
   var __col="ABCDEFGH";
   for(var rr=1;rr<=38;rr++){ for(var cc=0;cc<8;cc++){ var ad=__col[cc]+rr; if(!ws[ad]) ws[ad]=insNcrCell_("",{}); } }
   ws["!ref"]="A1:H38";
-  ws["!merges"]=["A1:H1","B3:D3","F3:H3","B4:H4","B5:D5","F5:H5","A7:B9","C7:H9","A11:H11","A12:H33","B35:H35","B36:D36","F36:H36","B37:H37","B38:D38","F38:H38"].map(function(r){ return XLSX.utils.decode_range(r); });
+  ws["!merges"]=["A1:H1","B3:D3","F3:H3","B4:H4","B5:D5","F5:H5","A7:B9"].concat(d.mes?["C7:F9","G7:H9"]:["C7:H9"]).concat(["A11:H11","A12:H33","B35:H35","B36:D36","F36:H36","B37:H37","B38:D38","F38:H38"]).map(function(r){ return XLSX.utils.decode_range(r); });
   ws["!cols"]=[{wch:19.13},{wch:8.63},{wch:7.63},{wch:8.43},{wch:19.13},{wch:7.63},{wch:8.43},{wch:8.43}];
   var __h={1:39,2:3.75,3:30,4:30,5:30,6:5.1,7:24.95,8:24.95,9:24.95,10:5.1,11:24.95,33:17.25,34:17.25,35:24.95,36:24.95,37:24.95,38:24.95};
   ws["!rows"]=[]; for(var i=0;i<38;i++){ ws["!rows"][i]={hpt:(__h[i+1]||16.5)}; }
   var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "기본양식");
   var safe=function(x){ return String(x||"").replace(/[\\\/:*?"<>|]/g,"").replace(/\s+/g,"").slice(0,20); };
   var ymd=String(d.date||"").replace(/-/g,"").slice(2);
-  XLSX.writeFile(wb, "NCR_"+ymd+"_"+safe(d.part)+"_"+safe(d.contentShort||"부적합")+".xlsx");
+  var __fn="NCR_"+ymd+"_"+safe(d.part)+"_"+safe(d.contentShort||"부적합")+".xlsx";
+  if(!d.mes){ XLSX.writeFile(wb, __fn); return; }
+  // [추가] MES QR 그림(G7:H9 가운데) — 못 만들면 번호 글자만 들어감
+  qmsQrLib_().then(function(){ return qmsQrPng_(d.mes, 5); }).then(function(u){
+    qmsXlsxSaveLandscape_(wb, __fn, "portrait", function(cfb){ qmsXlsxAddImgs_(cfb, [{ r:6, c:6, png:u, px:76, ox:24, oy:3, one:true }]); });
+  }, function(){ XLSX.writeFile(wb, __fn); alert("MES QR 그림을 만들지 못했습니다 (인터넷 연결 확인). 생산지시번호 글자만 넣었습니다."); });
 }
+// [추가] 미조치 부적합 → MES 생산지시번호: ① 검사일보 스캔값 ② 출고NO(관리번호-순번) ③ 도번 기준 추정(NCR 화면과 같은 방식)
+function insNcrMes_(it){
+  var P=(typeof processData!=="undefined"&&processData)||[]; if(!P.length) return { no:"", why:"MES 데이터 없음" };
+  var i1=it.scan?ncrMesInfo_(it.scan):null; if(i1) return { no:i1.no, ctrl:i1.ctrl, why:"검사일보 스캔값" };
+  var mm=mainCustMesMap_(), outs=String(it.outNo||"").split(/[,\/\s]+/).filter(Boolean);
+  for(var k=0;k<outs.length;k++){ var no=mm[outs[k].toUpperCase()]; if(no) return { no:no, ctrl:outs[k], why:"출고NO" }; }
+  var c=ncrMesCands_({ draw:it.draw }), g=ncrMesGuess_({ draw:it.draw, sn:it.sn, date:String(it.insDate||"").slice(0,10) }, c), inf=g.no?ncrMesInfo_(g.no):null;
+  return { no:g.no, ctrl:inf?inf.ctrl:"", why:g.why, guess:true, n:c.length }; }
 var __insNcrList=[];
 function insOpenNcrExport(){
   try{ insRefreshPartNameMap_(); }catch(e){}
@@ -34993,7 +35068,11 @@ function insOpenNcrExport(){
       var vendor=(document.getElementById("insncr-vendor")||{}).value||"";
       var method=(document.getElementById("insncr-method")||{}).value||"";
       var today=(typeof insToday_==="function")?insToday_():"";
-      insMakeNcrXlsx_({ date:(it.insDate||today), cust:cust, part:it.draw, partname:insPartName_(it.draw), reg:(it.by||""), content:insNcrContent_(it), contentShort:String(it.types||"").split(",")[0].replace(/\s+\d+$/,""), vendor:vendor, noti:today, method:method });
+      var go=function(){ var m=insNcrMes_(it), mes=m.no;
+        if(m.guess){ var a=prompt("MES QR에 넣을 생산지시번호를 확인하세요.\n"+(m.no?("추정: "+m.no+(m.ctrl?(" (관리번호 "+m.ctrl+")"):"")+" — "+m.why):("자동으로 찾지 못했습니다 — "+m.why))+(m.n>1?("\n이 도번의 생산지시 "+m.n+"건 중 하나입니다."):"")+"\n\n맞으면 [확인] · 다르면 고쳐서 [확인] · 빈칸으로 [확인]하면 QR 없이 발행", m.no||"");
+          if(a===null) return; mes=String(a).trim(); }
+        insMakeNcrXlsx_({ date:(it.insDate||today), cust:cust, part:it.draw, partname:insPartName_(it.draw), reg:(it.by||""), content:insNcrContent_(it), contentShort:String(it.types||"").split(",")[0].replace(/\s+\d+$/,""), vendor:vendor, noti:today, method:method, mes:mes }); };
+      if(typeof scanEnsureProcessData==="function") scanEnsureProcessData().then(go, go); else go();
     });
   });
 }
@@ -35213,7 +35292,7 @@ function insUnresolvedList_(useSrc){
       if(seen[sig]) return; seen[sig]=1;
       var __ib=(useSrc && insUnresolvedSrc)?((insUnresolvedSrc[t]&&insUnresolvedSrc[t].ibd)||{}):((insMetaByType[t]&&insMetaByType[t].inspByDate)||{});
       var __by=String(r.inspector||"").trim() || String(__ib[String(r.insDate||"").slice(0,10)]||"").trim() || by;   // [수정] 그 행의 검사자 → 그 날짜 검사자 → (없을 때만) 유형 대표 검사자
-      out.push({ label:insTypeLabel(t), draw:draw, sn:sn, insDate:String(r.insDate||""), qty:d.qty, types:d.types, by:__by });
+      out.push({ label:insTypeLabel(t), draw:draw, sn:sn, insDate:String(r.insDate||""), qty:d.qty, types:d.types, by:__by, scan:String(r.scanCode||"").trim(), outNo:String(r.outNo||"").trim() });   // [추가] scan·outNo = MES QR 찾기용
     });
   });
   out.sort(function(a,b){ return String(b.insDate).localeCompare(String(a.insDate)); });
