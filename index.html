@@ -36215,7 +36215,9 @@ function insDupScanAll_(){
       var dups=insDupRecalc_(key);   // [V9.27] 시트 + 이 PC 현재 행 − 삭제한 행 기준
       window.__insDupBanner=window.__insDupBanner||{}; window.__insDupBanner[key]=dups;
       results.push({ key:key, label:label, dups:dups });
-      done++; if(done===types.length){ window.__insDupScanning=false; window.__insDupAt=Date.now(); insDupSaveCache_(); insDupShowPopup_(results); if(typeof insRender==="function") insRender(); }
+      done++; if(done===types.length){ window.__insDupScanning=false; window.__insDupAt=Date.now();
+        window.__insScrapM=null; results.forEach(function(x){ if(window.__insDupCache[x.key]) x.dups=insDupRecalc_(x.key); });   // [수정] 4개 시트를 다 읽은 뒤 다시 판정(다른 검사일보의 폐기 기록 반영)
+        insDupSaveCache_(); insDupShowPopup_(results); if(typeof insRender==="function") insRender(); }
     };
     // [수정] blob(insrepMaster) 대신 구글시트(검사_*)를 읽어 중복 판정 → 시트에서 삭제하면 즉시 반영
     if(typeof insReadTypeFromSheet_==="function"){ insReadTypeFromSheet_(key, function(res){ finish((res&&res.all)?res.all:null); }); }
@@ -36228,8 +36230,8 @@ function insDupScanAll_(){
 //        고치고 저장해도 옛 사본(고치기 전 행) 때문에 중복 표시가 남았음
 function insDupRescan_(type, quiet){ type=type||insType; if(type==="processin" || typeof insReadTypeFromSheet_!=="function") return;
   if(!quiet) insSetStatus("🔍 중복 다시 확인 중…");
-  insReadTypeFromSheet_(type, function(res){ if(!res) { if(!quiet) insSetStatus("중복 확인 실패 — 네트워크 확인"); return; } window.__insDupCache=window.__insDupCache||{}; window.__insDupCache[type]=res.all||[];
-    var d=insDupRecalc_(type); if(insType===type){ try{ insRender(); }catch(_){} } if(!quiet) insSetStatus(d.length?("⚠ 중복 "+d.length+"건 (시트 기준 다시 확인함)"):"✅ 중복 없음 (시트 기준 다시 확인함)"); }); }
+  insReadTypeFromSheet_(type, function(res){ if(!res) { if(!quiet) insSetStatus("중복 확인 실패 — 네트워크 확인"); return; } window.__insDupCache=window.__insDupCache||{}; window.__insDupCache[type]=res.all||[]; window.__insScrapM=null;
+    var d=insDupRecalc_(type); insDupSaveCache_(); /* [수정] 다시 확인한 결과를 이 PC에도 저장(다음에 열 때 옛 배너가 안 나오게) */ if(insType===type){ try{ insRender(); }catch(_){} } if(!quiet) insSetStatus(d.length?("⚠ 중복 "+d.length+"건 (시트 기준 다시 확인함)"):"✅ 중복 없음 (시트 기준 다시 확인함)"); }); }
 function insDupRecalc_(type){
   var base=(window.__insDupCache&&window.__insDupCache[type])||[];
   var byId={}, order=[], n=0;
@@ -36349,12 +36351,16 @@ function insIsReinsp_(r){ return !!(r && /재검사|재입고/.test(String(r.not
 // [추가] 폐기 후 같은 각인(S/N)으로 재제작 — 치수 조치내용·비고에 '폐기'가 있는 행이 있으면, 그 날짜까지의 기록은 '폐기된 제품', 이후 기록은 '재제작품'으로 나눠 중복 판정
 //   수입·측정·출하 모든 검사일보(시트 사본 + 이 PC 행)에서 폐기 기록을 모아 씀 → 측정에서 폐기했으면 수입검사 중복도 같이 풀림
 function insIsScrap_(r){ return !!(r && /폐기/.test(String(r.act||"")+" "+String(r.note||""))); }
-function insScrapMap_(){ var now=Date.now(); if(window.__insScrapM && now-window.__insScrapM.t<1500) return window.__insScrapM.m; var m={};
+function insScrapMap_(){ var now=Date.now(), sig="";
+  // [수정] 1.5초 재사용 → 자료 구성(시트 사본·이 PC 행 개수)이 같을 때만 재사용. 전에는 측정실 시트를 읽기 직전에 만든 목록을 재사용해서
+  //        측정실의 '폐기' 행이 빠진 채 중복으로 판정됨 → 배너가 남고 이 PC에 저장되어 다시 열어도 나옴 ('다시 확인'하면 사라짐)
+  try{ var C0=window.__insDupCache||{}; sig=Object.keys(C0).sort().map(function(t){ return t+":"+((C0[t]||[]).length); }).join(",")+"/"+Object.keys(insState||{}).sort().map(function(t){ return t+":"+(((insState[t]||{}).rows||[]).length); }).join(","); }catch(_){}
+  if(window.__insScrapM && window.__insScrapM.sig===sig && now-window.__insScrapM.t<1500) return window.__insScrapM.m; var m={};
   var add=function(rows){ (rows||[]).forEach(function(r){ if(!insIsScrap_(r)) return; var dw=insNormDraw_(r.draw); if(!dw) return; var dt=String(r.insDate||"").slice(0,10);   /* 검사일 기준 (조치일은 늦게 적는 경우가 많아 쓰지 않음) */
     ((typeof insSnFull_==="function")?insSnFull_(r.sn):[]).forEach(function(sn){ var k=dw+"|"+sn; (m[k]=m[k]||[]); if(m[k].indexOf(dt)<0) m[k].push(dt); }); }); };
   try{ var C=window.__insDupCache||{}; Object.keys(C).forEach(function(t){ add(C[t]); }); }catch(_){}
   try{ Object.keys(insState||{}).forEach(function(t){ add((insState[t]||{}).rows); }); }catch(_){}
-  Object.keys(m).forEach(function(k){ m[k].sort(); }); window.__insScrapM={ t:now, m:m }; return m; }
+  Object.keys(m).forEach(function(k){ m[k].sort(); }); window.__insScrapM={ t:now, sig:sig, m:m }; return m; }
 function insScrapGen_(k, date){ var L=insScrapMap_()[k]; if(!L) return 0; var d=String(date||"").slice(0,10), g=0; L.forEach(function(x){ if(x<d) g++; }); return g; }   // 폐기일보다 뒤 기록 = 다음 세대(재제작품)
 // [추가] 재고 라벨 "출력 대기"(노란 표시): 재고 체크 시 바로 출력하지 않고 표시만 → 나중에 [🏷 재고 라벨 N]으로 한 번에 출력
 //        대기 목록은 이 PC에 저장(행 id 기준). 출력하면 대기에서 빠짐
