@@ -12675,9 +12675,17 @@ function dvProcCell_(no){ var p=getCurrentProcessDisp_(no)||"", E=(typeof qmsEsc
   var m=/^(↩[^·]*)(?:·\s*([\s\S]*))?$/.exec(p); if(!m) return E(p)+procDateTag_(no, p);
   return '<span title="다른 관리번호 제품을 받아 출하 (전용) — 관리번호별 요약 › 전용 내역에서 확인" style="color:#175CD3;font-weight:800;white-space:nowrap;">'+E(m[1].trim())+'</span>'+(m[2]?'<br>'+E(m[2]):'')+procDateTag_(no, p); }
 /* [추가] MAIN 현재진행공정 옆 날짜: 할당 = MES 마지막공정처리시간 (올해면 MM/DD, 지난해면 YY/MM/DD) — 세정납품 표시는 날짜가 이미 있어 생략 */
-function procDateTag_(no, p){ try{ if(/^세정납품/.test(String(p||""))) return ""; var a=processInfo[String(no||"").trim()]; if(!a || !a[1]) return "";
-  var y=String(new Date().getFullYear()), f=function(d){ d=String(d||""); if(!/^\d{4}-\d{2}-\d{2}/.test(d)) return d; return (d.slice(0,4)===y?"":d.slice(2,4)+"/")+d.slice(5,7)+"/"+d.slice(8,10); };
-  return ' <span class="m-pdate" title="현재 공정 할당(마지막 공정 처리) '+a[1]+'" style="font-size:11px;color:#667085;white-space:nowrap;">할당 '+f(a[1])+'</span>'; }catch(_){ return ""; } }
+function procDateTag_(no, p){ try{ var M=smAllocDateMap_(); if(!M) return ""; var d=M[String(no||"").trim().toUpperCase()]; if(!d || !d.length) return "";
+  var y=String(new Date().getFullYear()), f=function(x){ x=String(x||""); if(!/^\d{4}-\d{2}-\d{2}/.test(x)) return x; return (x.slice(0,4)===y?"":x.slice(2,4)+"/")+x.slice(5,7)+"/"+x.slice(8,10); };
+  return ' <span class="m-pdate" title="사급 소재 할당일 '+d.join(", ")+'" style="font-size:11px;color:#067647;font-weight:700;white-space:nowrap;">할당 '+f(d[d.length-1])+(d.length>1?' 외 '+(d.length-1):'')+'</span>'; }catch(_){ return ""; } }
+/* [수정] MAIN '할당' 날짜 = 사급 소재 할당일 (사급 소재 › 관리번호별 현황과 같은 연결: ORDER NO.를 적은 할당 + 품번으로 나눠 준 할당) — 20초 동안 재사용 */
+var __smAdm={ t:0, m:null, ld:false };
+function smAllocDateMap_(){
+  if(typeof __sm==="undefined" || typeof smOrders_!=="function") return null;
+  if(!__sm.loaded){ if(!__smAdm.ld && typeof smLoad_==="function"){ __smAdm.ld=true; try{ smLoad_(function(){ __smAdm.t=0; try{ if(typeof mainListRevealed!=="undefined" && mainListRevealed && typeof mainApplySearch==="function") mainApplySearch(); }catch(_){} }); }catch(_){} } return null; }
+  if(__smAdm.m && Date.now()-__smAdm.t<20000) return __smAdm.m;
+  var m={}, wd=__sm.withDone; __sm.withDone=true; try{ (smOrders_()||[]).forEach(function(r){ var k=String(r.o.no||"").trim().toUpperCase(); if(!k) return; var L=m[k]||(m[k]=[]); (r.allocs||[]).forEach(function(a){ var d=String(a.date||"").slice(0,10); if(d && L.indexOf(d)<0) L.push(d); }); L.sort(); }); }catch(_){ __sm.withDone=wd; return null; }
+  __sm.withDone=wd; __smAdm.m=m; __smAdm.t=Date.now(); return m; }
 // [추가] 전용(돌려 출하)으로 받은 ORDER NO.는 현재진행공정 앞에 "↩ 26-621 제품 2개" 표시 (MAIN·요약·인쇄·엑셀 공통)
 function dvProcTag_(no, p){ try{ if(typeof __dv==="undefined" || !__dv.list || !__dv.list.length) return p; var k=String(no||"").trim().toUpperCase(); if(!k) return p; var m={}, o=[];
   __dv.list.forEach(function(r){ if(String(r.toNo||"").trim().toUpperCase()!==k) return; var f=String(r.from||"").trim()||String(r.fromNo||"").trim(); if(!(f in m)){ m[f]=0; o.push(f); } m[f]+=Number(r.qty)||0; });
