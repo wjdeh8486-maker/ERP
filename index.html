@@ -29537,11 +29537,12 @@ function qchistSearch(){
   if(btn){ btn.disabled = true; btn.textContent = "조회 중…"; }
   qchistSetStatus("조회 중…");
   const q = url + "?mode=qcSearch&partNo=" + encodeURIComponent(partNo) + "&sn=" + encodeURIComponent(sn);
+  try{ qchistFnRows_(); }catch(_){}   // 기능검사 항목별 날짜 — 서버 조회와 동시에 미리 불러옴
   fetch(q, { cache:"no-store" })
     .then(function(r){ return r.json(); })
     .then(function(data){
       if(!data || !data.success){ throw new Error((data && data.error) || "조회 실패"); }
-      qchistRender(data);
+      return qchistFixFnDates_(data, partNo).then(function(){ qchistRender(data); });   // [수정] 기능검사 날짜를 항목별로
     })
     .catch(function(e){
       qchistSetStatus("오류: " + (e && e.message || e), true);
@@ -29600,6 +29601,31 @@ function qcMasterEdit_(partNo, master){
         .catch(function(err){ btn.disabled=false; btn.textContent="저장"; alert("저장하지 못했습니다: "+(err&&err.message||err)+"\n(GS.gs 새 버전 배포가 필요할 수 있습니다)"); });
     } });
 }
+/* [수정] 기능검사(FLOW·LEAK·가압·진공) 날짜를 항목별로 표시
+   서버(qcSearch)는 검사종합 '수입검사(기능)' 한 줄의 가장 늦은 날짜를 FLOW·LEAK·가압에 똑같이 붙여 보냄
+   → 같은 시트를 항목별 날짜 칸(LEAK 검사일·FLOW 검사일·가압/수압 검사일·진공 검사일)으로 다시 읽어 덮어씀 (읽기만 · 3분 캐시) */
+var __qchFn={ t:0, rows:null };
+function qchistFnRows_(){
+  if(__qchFn.rows && Date.now()-__qchFn.t<180000) return Promise.resolve(__qchFn.rows);
+  var el=document.getElementById("quality-appsScriptUrl"), url=(el&&el.value.trim())||qchistApiUrl()||((typeof docmasterApiUrl==="function")?docmasterApiUrl():"");
+  if(!url) return Promise.resolve(null);
+  if(__qchFn.p) return __qchFn.p;   // 이미 불러오는 중이면 같은 요청 사용
+  return __qchFn.p=fetch(url+"?dataset="+encodeURIComponent("수입검사(기능)")+"&_t="+Date.now(),{ cache:"no-store" }).then(function(r){ return r.json(); })
+    .then(function(res){ if(!res || !res.success || !Array.isArray(res.rows)) return null; __qchFn.rows=res.rows; __qchFn.t=Date.now(); return res.rows; }).catch(function(){ return null; }).then(function(v){ __qchFn.p=null; return v; }); }
+function qchistFnDate_(v){ if(v==null||v==="") return ""; if(v instanceof Date) return isNaN(v)?"":v.toISOString().slice(0,10); var m=String(v).match(/(\d{4})[.\-\/](\d{1,2})[.\-\/](\d{1,2})/); return m?(m[1]+"-"+("0"+m[2]).slice(-2)+"-"+("0"+m[3]).slice(-2)):""; }
+function qchistFixFnDates_(data, partNo){
+  if(!data || !Array.isArray(data.list) || !data.list.length) return Promise.resolve(data);
+  var pn=String(partNo||data.partNo||"").trim(); if(!pn) return Promise.resolve(data);
+  return qchistFnRows_().then(function(rows){ if(!rows || !rows.length) return data;
+    var nk=function(t){ return String(t||"").replace(/\s+/g,""); }, ks=Object.keys(rows[0]||{}), find=function(re){ return ks.filter(function(k){ return re.test(nk(k)); })[0]; };
+    var kPart=find(/^도번$/), kSn=find(/^S\/?N$/i), C={ leak:find(/^LEAK검사일$/i), flow:find(/^FLOW검사일$/i), pressure:find(/^가압.*검사일$/), vacuum:find(/^진공검사일$/) };
+    if(!kPart || !kSn) return data;
+    var snKey=function(x){ x=String(x==null?"":x).trim(); return /^\d+$/.test(x)?String(parseInt(x,10)):x.toUpperCase(); }, by={};
+    rows.forEach(function(r){ if(String(r[kPart]||"").trim()!==pn) return; var k=snKey(r[kSn]); if(!k) return; var o=by[k]||(by[k]={});
+      Object.keys(C).forEach(function(c){ if(!C[c]) return; var d=qchistFnDate_(r[C[c]]); if(d && (!o[c] || d>o[c])) o[c]=d; }); });
+    data.list.forEach(function(it){ var o=by[snKey(it.sn)]; if(!o) return;
+      Object.keys(C).forEach(function(c){ if(o[c] && it[c]) it[c]=o[c]; }); });   // 서버가 완료로 본 항목만 날짜를 항목별로 고침 (완료 여부·판정은 그대로)
+    return data; }); }
 // [추가] 같은 S/N이 027 / 27 처럼 앞자리 0 차이로 나뉘어 오면 하나로 합침
 //   검사별 날짜는 늦은 날짜(날짜가 O보다 우선), S/N 표시는 0이 붙은 긴 쪽, 누락검사·판정은 MASTER로 다시 계산
 function qchistMergeSn_(data){
