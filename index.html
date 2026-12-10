@@ -1926,6 +1926,12 @@ function qmsOpenTab_(e, url, name, path){
 #se-recov .sd-pop{ overflow-x:hidden !important; }
 @media (max-width:600px){ #se-recov .se-fg{ grid-template-columns:minmax(0,1fr) !important; } #se-recov .se-fl{ grid-column:auto !important; } #se-recov .se-cnt{ grid-template-columns:repeat(3,minmax(0,1fr)) !important; } }
 </style>
+<style id="qnav-back-css">
+.qnav-back{flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;margin-right:8px;padding:5px 11px;border:1px solid #C9D3E0;border-radius:8px;background:#fff;color:#0B5CAB;font-weight:700;font-size:13px;cursor:pointer;white-space:nowrap;}
+.qnav-back:hover{background:#EEF4FF;}
+.view>.qnav-back{margin:0 0 10px;}
+@media (max-width:600px){ .qnav-back{padding:4px 9px;font-size:12px;} }
+</style>
 </head>
 <body>
 <script>
@@ -40198,6 +40204,29 @@ function layoutShow_(){
     var v=document.getElementById("view-layout"); if(!v || !v.classList.contains("active") || document.hidden) return;
     if(typeof qmsIdle_==="function" && qmsIdle_()) return; layFetch_(false); }, 20000);
 }
+</script>
+<script>
+/* [추가] 뒤로가기 — 화면 이동을 브라우저 기록에 남김 → 폰 뒤로가기·브라우저 ← · 화면 위 [← 뒤로] 버튼으로 이전 화면 (주소·데이터는 그대로) */
+var __qnav={ pop:false, idx:0 };
+function qnavCur_(){ var v=document.querySelector(".view.active"); return v?v.id.replace(/^view-/,""):""; }
+function qnavBtn_(){ var b=document.getElementById("qnav-back");
+  if(!b){ b=document.createElement("button"); b.type="button"; b.id="qnav-back"; b.className="qnav-back"; b.title="이전 화면으로"; b.innerHTML='<span aria-hidden="true">←</span>뒤로';
+    b.addEventListener("click", function(){ try{ history.back(); }catch(_){} }); }
+  var t=qnavCur_(), host=document.getElementById("topbar-"+t); if(!host || host.style.display==="none") host=document.getElementById("view-"+t);
+  if(host && (b.parentNode!==host || host.firstChild!==b)) host.insertBefore(b, host.firstChild);
+  b.style.display=__qnav.idx>0?"":"none"; }
+function qnavRecord_(){ var t=qnavCur_(); if(!t) return; var st=history.state||{};
+  if(__qnav.pop){ __qnav.pop=false; }
+  else if(st.qmsView===undefined && !st.qmsChat){ __qnav.idx=0; try{ history.replaceState({ qmsView:t, qi:0 }, "", location.href); }catch(_){} }
+  else if(st.qmsView!==t){ __qnav.idx=(st.qi||0)+1; try{ history.pushState({ qmsView:t, qi:__qnav.idx }, "", location.href); }catch(_){} }
+  qnavBtn_(); }
+document.addEventListener("click", function(e){ if(e.target.closest && e.target.closest(".nav-item[data-view]")) setTimeout(qnavRecord_, 0); });
+window.addEventListener("popstate", function(e){ var st=e.state; if(!st || st.qmsView===undefined) return;
+  if(typeof __chat!=="undefined" && __chat && __chat.open) return;   // 채팅이 열려 있으면 채팅 닫기가 먼저
+  __qnav.idx=st.qi||0; var t=st.qmsView; if(t===qnavCur_()){ qnavBtn_(); return; }
+  var n=document.querySelector('#sideNav .nav-item[data-view="'+t+'"]')||document.querySelector('.nav-item[data-view="'+t+'"]'); if(!n){ qnavBtn_(); return; }
+  __qnav.pop=true; n.click(); });
+setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
 </script>
 </body>
 </html>
