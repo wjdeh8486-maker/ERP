@@ -3589,7 +3589,7 @@ var QMS_GS_URL = "https://script.google.com/macros/s/AKfycbyGUt0yGmidzisFSPjwb2X
           <div id="sales-customerMonthChart" style="overflow-x:auto;"></div>
         </div>
         <div class="table-wrap" style="padding:16px;margin-top:18px;">
-          <div style="font-size:13px;font-weight:400;color:var(--text-mute);margin-bottom:8px;">판매 증가/감소 랭킹 (TOP 10, 발주일 기준 전년 대비 · 전년 또는 올해 0개인 개발품 제외)</div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;"><div style="font-size:13px;font-weight:400;color:var(--text-mute);flex:1 1 260px;">판매 증가/감소 랭킹 (TOP 10, 발주일 기준 전년 대비 · 개발품 제외: 전년 0개, 또는 전년 3개 이하이면서 올해 0개)</div><button type="button" onclick="salesGrowthReport_()" title="올해 판매 변동(전년 대비)을 A4 1장 보고서로 인쇄 · PDF 저장" style="flex:0 0 auto;padding:6px 12px;border:1px solid #C9D3E0;border-radius:8px;background:#fff;color:#0B5CAB;font-weight:700;cursor:pointer;">🖨 1장 보고서</button></div>
           <div style="display:flex;gap:16px;flex-wrap:wrap;">
             <div style="flex:1;min-width:260px;">
               <div style="font-size:12.5px;font-weight:400;color:var(--green);margin-bottom:6px;">▲ 증가 TOP 10</div>
@@ -26099,7 +26099,8 @@ function computeSalesGrowthRanking(year){
   keys.forEach(key=>{
     const prev = prevYearQty[key] || 0;
     const cur = thisYearQty[key] || 0;
-    if(prev===0 || cur===0) return;   // [수정] 전년 0개(신규) 또는 올해 0개 = 개발품으로 보고 랭킹에서 제외
+    if(prev===0) return;               // [수정] 전년 0개(신규) = 개발품 → 제외
+    if(cur===0 && prev<=3) return;     // [수정] 전년 3개 이하 + 올해 0개 = 개발품 → 제외 (전년 4개 이상이면 -100%로 감소 랭킹에 포함)
     let growth;
     if(prev===0) growth = null; // 작년엔 없던 신규 품목 (증가율 계산 불가 → "신규"로 표시)
     else growth = Math.round(((cur-prev)/prev)*1000)/10;
@@ -40273,6 +40274,9 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
   { rev:"10.25", date:"2026-12-11", items:[
+    ["매출현황","1장 보고서에 내년 발주 예측 추가 (월별 그래프·추세선 · 보수/기본/낙관 3가지 시나리오)"],
+    ["매출현황","판매 증가/감소 → 🖨 1장 보고서 (A4 한 장 · 품목군별 발주수량 · 증가/감소 TOP 10 · 신규·개발품 · 결재란)"],
+    ["매출현황","랭킹 개발품 제외 기준 조정: 전년 0개, 또는 전년 3개 이하이면서 올해 0개만 제외 (전년 4개 이상·올해 0개는 -100%로 감소 랭킹에 포함)"],
     ["매출현황","판매 증가/감소 랭킹을 납품일(출고) 기준 → 발주일자 기준으로 변경"],
     ["매출현황","판매 증가/감소 랭킹 TOP 5 → TOP 10 · 전년 또는 올해 0개(개발품)는 랭킹에서 제외"],
     ["전체","뒤로가기 마지막 화면을 MAIN 대시보드로 (처음 월별 현황에서 뒤로 → MAIN)"],
@@ -40339,6 +40343,98 @@ function qmsRevChip_(){ var v=document.getElementById("app-version"); if(!v) ret
     c.addEventListener("click", qmsRevOpen_); c.addEventListener("keydown", function(e){ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); qmsRevOpen_(); } }); document.body.appendChild(c); }
   var r=v.getBoundingClientRect(); if(r.width){ c.style.left=Math.round(r.right+6)+"px"; c.style.bottom=Math.round(innerHeight-r.bottom)+"px"; c.style.height=Math.round(r.height)+"px"; } }
 setTimeout(qmsRevChip_, 800); setTimeout(qmsRevChip_, 3000); window.addEventListener("resize", function(){ setTimeout(qmsRevChip_, 100); });
+</script>
+<script>
+/* [추가] 매출현황 › 판매 증가/감소 → A4 1장 보고서 (발주일 기준 · 랭킹과 같은 규칙) */
+function salesGrowthReport_(){
+  var y=(typeof salesYear!=="undefined"?salesYear:new Date().getFullYear()), py=y-1;
+  var E=function(t){ return String(t==null?"":t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); };
+  var kws=SALES_COMPARE_KEYWORDS.map(function(k){ return k.toLowerCase(); }), P={}, CAT={}, MON=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0];
+  (mainData||[]).forEach(function(r){ var d=parseSalesDate(r.orderDate); if(!d) return; var yy=d.getFullYear(); if(yy!==y && yy!==py) return;
+    var nm=String(r.partName||"").trim(), nl=nm.toLowerCase(); if(kws.indexOf(nl)<0) return;
+    var k=(r.oldDrawingNo || r.partNo || "(품번 미기재)"), o=P[k]||(P[k]={ key:k, name:nm.toUpperCase(), prev:0, cur:0 }), q=Number(r.qty)||0;
+    if(yy===y) o.cur+=q; else o.prev+=q;
+    var c=CAT[nm.toUpperCase()]||(CAT[nm.toUpperCase()]={ prev:0, cur:0 }); if(yy===y) c.cur+=q; else c.prev+=q;
+    MON[(yy-py)*12+d.getMonth()]+=q; });
+  var all=Object.keys(P).map(function(k){ return P[k]; }), rk=computeSalesGrowthRanking(y);
+  var newIt=all.filter(function(o){ return o.prev===0 && o.cur>0; }).sort(function(a,b){ return b.cur-a.cur; });
+  var stopIt=all.filter(function(o){ return o.cur===0 && o.prev>0 && o.prev<=3; });
+  var cmp=all.filter(function(o){ return o.prev>0 && !(o.cur===0 && o.prev<=3); });
+  var upN=cmp.filter(function(o){ return o.cur>o.prev; }).length, dnN=cmp.filter(function(o){ return o.cur<o.prev; }).length, eqN=cmp.length-upN-dnN;
+  var tp=0, tc=0; Object.keys(CAT).forEach(function(c){ tp+=CAT[c].prev; tc+=CAT[c].cur; });
+  var pct=function(p,c){ if(!p) return c?"신규":"-"; var g=Math.round((c-p)/p*1000)/10; return (g>0?"+":"")+g+"%"; };
+  var cls=function(p,c){ return c>p?"up":(c<p?"dn":""); };
+  var fmt=function(n){ return Number(n||0).toLocaleString(); };
+  var nameOf=function(k){ return P[k]?P[k].name:""; };
+  var tbl=function(rows, title, color){
+    var h='<h3 style="color:'+color+'">'+title+'</h3><table><thead><tr><th class="c">#</th><th>기존도번</th><th>품명</th><th class="n">'+py+'</th><th class="n">'+y+'</th><th class="n">증감</th><th class="n">증감률</th></tr></thead><tbody>';
+    if(!rows.length) h+='<tr><td colspan="7" class="c" style="color:#888">해당 없음</td></tr>';
+    rows.forEach(function(o,i){ h+='<tr><td class="c">'+(i+1)+'</td><td>'+E(o.key)+'</td><td class="sm">'+E(nameOf(o.key))+'</td><td class="n">'+fmt(o.prev)+'</td><td class="n">'+fmt(o.cur)+'</td><td class="n '+cls(o.prev,o.cur)+'">'+(o.cur-o.prev>0?"+":"")+fmt(o.cur-o.prev)+'</td><td class="n '+cls(o.prev,o.cur)+'">'+pct(o.prev,o.cur)+'</td></tr>'; });
+    return h+'</tbody></table>'; };
+  var now=new Date(), z=function(n){ return ("0"+n).slice(-2); }, today=now.getFullYear()+"-"+z(now.getMonth()+1)+"-"+z(now.getDate());
+  var partial=(y===now.getFullYear())?(" (1/1 ~ "+z(now.getMonth()+1)+"/"+z(now.getDate())+" 발주분)"):"";
+  var catRows=["SHOWERHEAD","BLOCK PLATE","CHAMBER"].map(function(c){ var o=CAT[c]||{prev:0,cur:0}; return '<tr><td>'+c+'</td><td class="n">'+fmt(o.prev)+'</td><td class="n">'+fmt(o.cur)+'</td><td class="n '+cls(o.prev,o.cur)+'">'+(o.cur-o.prev>0?"+":"")+fmt(o.cur-o.prev)+'</td><td class="n '+cls(o.prev,o.cur)+'">'+pct(o.prev,o.cur)+'</td></tr>'; }).join("")
+    +'<tr class="tot"><td>합계</td><td class="n">'+fmt(tp)+'</td><td class="n">'+fmt(tc)+'</td><td class="n '+cls(tp,tc)+'">'+(tc-tp>0?"+":"")+fmt(tc-tp)+'</td><td class="n '+cls(tp,tc)+'">'+pct(tp,tc)+'</td></tr>';
+  var lst=function(a, f){ return a.length? a.map(f).join(", ") : "없음"; };
+  // ===== [추가] 내년 예측 — 전년 1월 ~ 마지막 '다 끝난 달'까지 월별 발주수량으로 3가지 시나리오 =====
+  var ny=y+1, isCur=(y===now.getFullYear()), curM=now.getMonth();   // curM: 이번 달(진행 중) 0~11
+  var full=isCur?(12+curM):24;                                       // 다 끝난 달 수 (진행 중인 달 제외)
+  var ser=MON.slice(0,full), FC=null;
+  if(full>=12){
+    var n=ser.length, mx=(n-1)/2, my=ser.reduce(function(a,b){ return a+b; },0)/n, sxy=0, sxx=0;
+    ser.forEach(function(v,i){ sxy+=(i-mx)*(v-my); sxx+=(i-mx)*(i-mx); });
+    var sl=sxx?sxy/sxx:0, ic=my-sl*mx, tv=function(i){ return Math.max(0, ic+sl*i); };
+    var trendNY=0; for(var i=24;i<36;i++) trendNY+=tv(i);
+    var l12=ser.slice(-12).reduce(function(a,b){ return a+b; },0), l6=ser.slice(-6).reduce(function(a,b){ return a+b; },0);
+    var estY=tc;   // 올해 예상 마감 = 실적 + 진행 중인 달 남은 날 × 추세
+    if(isCur){ var dim=new Date(y,curM+1,0).getDate(), rest=1-now.getDate()/dim; estY=tc+Math.round(tv(12+curM)*rest); for(var j=12+curM+1;j<24;j++) estY+=Math.round(tv(j)); }
+    var res=ser.map(function(v,i){ return v-tv(i); }), sd=Math.sqrt(res.reduce(function(a,b){ return a+b*b; },0)/Math.max(1,n-2))*Math.sqrt(12);
+    FC={ low:Math.round(l12), base:Math.round(l6*2), high:Math.round(trendNY), estY:estY, slope:sl, sd:Math.round(sd), from:py+"-01", to:(full>12?y:py)+"-"+z(((full-1)%12)+1) };
+  }
+  var fcHtml="";
+  if(FC){
+    var vs=function(v){ return '<span class="'+cls(FC.estY,v)+'">'+pct(FC.estY,v)+'</span>'; };
+    var mxv=Math.max.apply(null, MON.concat([1])), W=703, Hh=78, bw=W/24;
+    var bars=MON.map(function(v,i){ var h=Math.round(v/mxv*(Hh-26)), x=i*bw+2, part=(isCur && i===12+curM); return '<rect x="'+x.toFixed(1)+'" y="'+(Hh-12-h)+'" width="'+(bw-4).toFixed(1)+'" height="'+h+'" fill="'+(i<12?'#B8C4D6':(part?'#C7D7F2':'#2B5BB5'))+'"/>'+(v?'<text x="'+(x+(bw-4)/2).toFixed(1)+'" y="'+(Hh-14-h)+'" font-size="8" text-anchor="middle" fill="#333">'+v+'</text>':'')+'<text x="'+(x+(bw-4)/2).toFixed(1)+'" y="'+(Hh-2)+'" font-size="8" text-anchor="middle" fill="#666">'+((i%12)+1)+'</text>'; }).join("");
+    var tl='<line x1="'+(bw/2).toFixed(1)+'" y1="'+(Hh-12-Math.round(Math.max(0,FC.slope*0+(ser.reduce(function(a,b){return a+b;},0)/ser.length-FC.slope*(ser.length-1)/2))/mxv*(Hh-26)))+'" x2="'+((full-0.5)*bw).toFixed(1)+'" y2="'+(Hh-12-Math.round(Math.max(0,(ser.reduce(function(a,b){return a+b;},0)/ser.length-FC.slope*(ser.length-1)/2)+FC.slope*(full-1))/mxv*(Hh-26)))+'" stroke="#B42318" stroke-width="1.2" stroke-dasharray="4 3"/>';
+    fcHtml='<h3>5. '+ny+'년 발주 예측 <span style="font-weight:400;color:#555;font-size:10px;">(3개 품목군 합계 · 근거: '+FC.from+' ~ '+FC.to+' 월별 발주 '+full+'개월'+(isCur?' · 진행 중인 '+(curM+1)+'월 제외':'')+')</span></h3>'
+      +'<svg width="100%" viewBox="0 0 '+W+' '+Hh+'" style="display:block;margin-bottom:2px;">'+bars+tl+'</svg>'
+      +'<div style="font-size:9px;color:#555;margin-bottom:3px;"><span style="color:#B8C4D6">■</span> '+py+'년 <span style="color:#2B5BB5">■</span> '+y+'년'+(isCur?' <span style="color:#a9bde6">■</span> 진행 중':'')+' <span style="color:#B42318">- - -</span> 추세선 (월 '+(FC.slope>=0?"+":"")+FC.slope.toFixed(1)+'개)</div>'
+      +'<table><thead><tr><th style="width:62px">시나리오</th><th>가정</th><th class="n" style="width:90px">'+ny+'년 예상</th><th class="n" style="width:110px">'+y+'년'+(isCur?' 예상 마감':'')+' '+fmt(FC.estY)+' 대비</th></tr></thead><tbody>'
+      +'<tr><td class="c" style="width:auto">보수</td><td>최근 12개월 발주 수준 유지</td><td class="n"><b>'+fmt(FC.low)+'</b></td><td class="n">'+vs(FC.low)+'</td></tr>'
+      +'<tr style="background:#f3f7ff"><td class="c" style="width:auto"><b>기본</b></td><td>최근 6개월 발주 속도 유지 <b>(보고 권장)</b></td><td class="n"><b>'+fmt(FC.base)+'</b></td><td class="n">'+vs(FC.base)+'</td></tr>'
+      +'<tr><td class="c" style="width:auto">낙관</td><td>'+full+'개월 증가 추세(월 '+(FC.slope>=0?"+":"")+FC.slope.toFixed(1)+'개)가 계속</td><td class="n"><b>'+fmt(FC.high)+'</b></td><td class="n">'+vs(FC.high)+'</td></tr>'
+      +'</tbody></table>'
+      +'<div style="font-size:9.5px;color:#444;margin-top:3px;">※ 월별 변동이 커서 연간 ±'+fmt(FC.sd)+'개 정도 오차 가능 · 근거 데이터 2년 · 고객(유진테크) Forecast·장비 출하 계획이 있으면 그것을 우선 반영.</div>';
+  }
+  var html='<!DOCTYPE html><html><head><meta charset="utf-8"><title>'+y+'년 판매 변동 보고 ('+py+' 대비)</title><style>'
+    +'@page{size:A4 portrait;margin:11mm 12mm;} *{box-sizing:border-box;} body{font-family:"맑은 고딕","Malgun Gothic",sans-serif;color:#111;font-size:10.5px;margin:0;}'
+    +'h1{font-size:18px;margin:0;} .meta{color:#555;font-size:10px;margin:3px 0 8px;} h3{font-size:12px;margin:9px 0 4px;}'
+    +'.kpi{display:flex;gap:6px;margin:6px 0 2px;} .kpi div{flex:1;border:1px solid #c9d3e0;border-radius:6px;padding:5px 7px;} .kpi b{display:block;font-size:15px;margin-top:1px;} .kpi span{font-size:9.5px;color:#555;}'
+    +'table{width:100%;border-collapse:collapse;} th,td{border:1px solid #9aa4b2;padding:2.5px 5px;} th{background:#eef2f7;font-weight:700;text-align:center;} td.n,th.n{text-align:right;} td.c,th.c{text-align:center;width:22px;} td.sm{font-size:9.5px;color:#333;}'
+    +'.up{color:#067647;font-weight:700;} .dn{color:#B42318;font-weight:700;} tr.tot td{font-weight:700;background:#f6f8fb;}'
+    +'.two{display:flex;gap:8px;} .two>div{flex:1;min-width:0;} .note{margin-top:8px;font-size:9.5px;color:#444;line-height:1.55;border-top:1px solid #ccc;padding-top:5px;}'
+    +'.kpi b span{font-size:inherit;color:inherit;} .kpi b span.up{color:#067647;} .kpi b span.dn{color:#B42318;}'
+    +'.sign{float:right;width:auto !important;border-collapse:collapse;margin:0 0 4px 10px;} .sign td{border:1px solid #777;width:56px;height:16px;text-align:center;font-size:9.5px;} .sign tr+tr td{height:36px;}'
+    +'</style></head><body>'
+    +'<table class="sign"><tr><td>작성</td><td>검토</td><td>승인</td></tr><tr><td></td><td></td><td></td></tr></table>'
+    +'<h1>'+y+'년 판매 변동 보고 <span style="font-size:13px;font-weight:600;color:#444;">('+py+'년 대비)</span></h1>'
+    +'<div class="meta">기준: 발주일자 · 대상 품목: SHOWERHEAD · BLOCK PLATE · CHAMBER (기존도번별 발주수량 EA)'+E(partial)+' · 출력일 '+today+'</div>'
+    +'<div class="kpi"><div><span>총 발주수량 '+py+' → '+y+'</span><b>'+fmt(tp)+' → '+fmt(tc)+' <span class="'+cls(tp,tc)+'" style="font-size:12px">'+pct(tp,tc)+'</span></b></div>'
+    +'<div><span>비교 품목(같은 도번)</span><b>'+cmp.length+'개</b></div><div><span>증가 / 감소 / 동일</span><b><span class="up">'+upN+'</span> / <span class="dn">'+dnN+'</span> / '+eqN+'</b></div>'
+    +'<div><span>신규(전년 0) / 개발품 제외</span><b>'+newIt.length+' / '+stopIt.length+'개</b></div></div>'
+    +'<h3>1. 품목군별 발주수량</h3><table><thead><tr><th>품목군</th><th class="n">'+py+'</th><th class="n">'+y+'</th><th class="n">증감</th><th class="n">증감률</th></tr></thead><tbody>'+catRows+'</tbody></table>'
+    +'<div class="two"><div>'+tbl(rk.increasing,"2. ▲ 증가 TOP 10","#067647")+'</div><div>'+tbl(rk.decreasing,"3. ▼ 감소 TOP 10","#B42318")+'</div></div>'
+    +'<h3>4. 신규·개발품 (랭킹 제외)</h3><table><tbody>'
+    +'<tr><th style="width:120px;text-align:left">신규 (전년 0개)</th><td>'+E(lst(newIt,function(o){ return o.key+" "+o.cur+"개"; }))+'</td></tr>'
+    +'<tr><th style="text-align:left">개발품 (전년 ≤3, 올해 0)</th><td>'+E(lst(stopIt,function(o){ return o.key+" "+o.prev+"→0"; }))+'</td></tr></tbody></table>'
+    +fcHtml
+    +'<div class="note">※ 증감률 = ('+y+' − '+py+') ÷ '+py+'. 같은 기존도번이 두 해 모두 발주된 품목만 랭킹에 넣음 · 전년 0개(신규), 또는 전년 3개 이하이면서 올해 0개(개발품)는 제외 · 전년 4개 이상인데 올해 0개는 −100%로 감소에 포함.'
+    +(partial?' · '+y+'년은 진행 중인 연도로, 출력일까지의 발주분만 집계.':'')+' · 출처: NTL QMS 매출현황.</div>'
+    +'</body></html>';
+  var w=window.open("","_blank"); if(!w){ alert("팝업이 차단되었습니다. 이 사이트의 팝업을 허용해 주세요."); return; }
+  w.document.write(html); w.document.close(); setTimeout(function(){ try{ w.focus(); w.print(); }catch(_){} }, 350);
+}
 </script>
 </body>
 </html>
