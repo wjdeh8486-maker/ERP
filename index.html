@@ -3589,14 +3589,14 @@ var QMS_GS_URL = "https://script.google.com/macros/s/AKfycbyGUt0yGmidzisFSPjwb2X
           <div id="sales-customerMonthChart" style="overflow-x:auto;"></div>
         </div>
         <div class="table-wrap" style="padding:16px;margin-top:18px;">
-          <div style="font-size:13px;font-weight:400;color:var(--text-mute);margin-bottom:8px;">판매 증가/감소 랭킹 (TOP 5, 전년 대비)</div>
+          <div style="font-size:13px;font-weight:400;color:var(--text-mute);margin-bottom:8px;">판매 증가/감소 랭킹 (TOP 10, 전년 대비 · 전년 또는 올해 0개인 개발품 제외)</div>
           <div style="display:flex;gap:16px;flex-wrap:wrap;">
             <div style="flex:1;min-width:260px;">
-              <div style="font-size:12.5px;font-weight:400;color:var(--green);margin-bottom:6px;">▲ 증가 TOP 5</div>
+              <div style="font-size:12.5px;font-weight:400;color:var(--green);margin-bottom:6px;">▲ 증가 TOP 10</div>
               <div id="sales-growthUpTable" style="overflow-x:auto;"></div>
             </div>
             <div style="flex:1;min-width:260px;">
-              <div style="font-size:12.5px;font-weight:400;color:var(--red);margin-bottom:6px;">▼ 감소 TOP 5</div>
+              <div style="font-size:12.5px;font-weight:400;color:var(--red);margin-bottom:6px;">▼ 감소 TOP 10</div>
               <div id="sales-growthDownTable" style="overflow-x:auto;"></div>
             </div>
           </div>
@@ -26098,7 +26098,7 @@ function computeSalesGrowthRanking(year){
   keys.forEach(key=>{
     const prev = prevYearQty[key] || 0;
     const cur = thisYearQty[key] || 0;
-    if(prev===0 && cur===0) return;
+    if(prev===0 || cur===0) return;   // [수정] 전년 0개(신규) 또는 올해 0개 = 개발품으로 보고 랭킹에서 제외
     let growth;
     if(prev===0) growth = null; // 작년엔 없던 신규 품목 (증가율 계산 불가 → "신규"로 표시)
     else growth = Math.round(((cur-prev)/prev)*1000)/10;
@@ -26107,8 +26107,8 @@ function computeSalesGrowthRanking(year){
   const withGrowth = rows.filter(r=>r.growth!==null);
   const newItems = rows.filter(r=>r.growth===null && r.cur>0);
   // 신규 품목은 증가 랭킹 맨 앞쪽에 우선 반영(전년 0 → 올해 있음 = 가장 큰 증가로 취급)
-  const increasing = [...newItems.sort((a,b)=>b.cur-a.cur), ...withGrowth.filter(r=>r.growth>0).sort((a,b)=>b.growth-a.growth)].slice(0,5);
-  const decreasing = withGrowth.filter(r=>r.growth<0).sort((a,b)=>a.growth-b.growth).slice(0,5);
+  const increasing = withGrowth.filter(r=>r.growth>0).sort((a,b)=>b.growth-a.growth).slice(0,10);   // [수정] TOP 10 · 신규(전년 0) 제외
+  const decreasing = withGrowth.filter(r=>r.growth<0).sort((a,b)=>a.growth-b.growth).slice(0,10);
   return { increasing, decreasing, prevYear: year-1, year };
 }
 function renderSalesGrowthTable(containerId, rows, prevYear, year, keyLabel){
@@ -40253,7 +40253,9 @@ function qnavBtn_(){ var b=document.getElementById("qnav-back");
   b.style.display=__qnav.idx>0?"":"none"; }
 function qnavRecord_(){ var t=qnavCur_(); if(!t) return; var st=history.state||{};
   if(__qnav.pop){ __qnav.pop=false; }
-  else if(st.qmsView===undefined && !st.qmsChat){ __qnav.idx=0; try{ history.replaceState({ qmsView:t, qi:0 }, "", location.href); }catch(_){} }
+  else if(st.qmsView===undefined && !st.qmsChat){   // 처음: 기록 맨 아래를 MAIN 대시보드로 → 뒤로가기 마지막은 항상 MAIN
+    if(t!=="main" && document.querySelector('.nav-item[data-view="main"]')){ try{ history.replaceState({ qmsView:"main", qi:0 }, "", location.href); history.pushState({ qmsView:t, qi:1 }, "", location.href); }catch(_){} __qnav.idx=1; }
+    else { __qnav.idx=0; try{ history.replaceState({ qmsView:t, qi:0 }, "", location.href); }catch(_){} } }
   else if(st.qmsView!==t){ __qnav.idx=(st.qi||0)+1; try{ history.pushState({ qmsView:t, qi:__qnav.idx }, "", location.href); }catch(_){} }
   qnavBtn_(); }
 document.addEventListener("click", function(e){ if(e.target.closest && e.target.closest(".nav-item[data-view]")) setTimeout(qnavRecord_, 0); });
@@ -40270,6 +40272,8 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
   { rev:"10.25", date:"2026-12-11", items:[
+    ["매출현황","판매 증가/감소 랭킹 TOP 5 → TOP 10 · 전년 또는 올해 0개(개발품)는 랭킹에서 제외"],
+    ["전체","뒤로가기 마지막 화면을 MAIN 대시보드로 (처음 월별 현황에서 뒤로 → MAIN)"],
     ["데이터 업로드","QMS 화면에서 수동 업로드가 모두 성공하면 '자동 업로드 상태'도 성공으로 기록 → 상단 '자동 업로드 문제' 알림이 바로 사라짐"]
   ]},
   { rev:"10.25", date:"2026-12-10", items:[
