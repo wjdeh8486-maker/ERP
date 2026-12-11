@@ -27217,6 +27217,21 @@ async function uploadHandleFile(target, file, statusEl){
     }
     statusEl.innerHTML = results.join("<br>") +
       '<br><span style="color:var(--text-mute);">→ 완료 후 각 화면의 동기화 버튼으로 반영하세요</span>';
+    // [추가] 모든 탭이 성공하면 '자동 업로드 상태'에도 성공으로 기록 → 상단 '자동 업로드 문제' 알림이 사라짐
+    const okN = results.filter(x=>x.indexOf("✅")===0).length, badN = results.filter(x=>x.indexOf("❌")===0).length;
+    if(okN && !badN){ try{ qmsUpStMarkManual_(target.name, file, results); }catch(_){} }
+  });
+}
+function qmsUpStMarkManual_(name, file, results){
+  const f2=n=>String(n).padStart(2,"0"), fmt=d=>d.getFullYear()+"-"+f2(d.getMonth()+1)+"-"+f2(d.getDate())+" "+f2(d.getHours())+":"+f2(d.getMinutes());
+  let rows=0; (results||[]).forEach(x=>{ const m=String(x).match(/([\d,]+)행 완료/); if(m) rows+=Number(m[1].replace(/,/g,""))||0; });
+  if(typeof qShareLoad_!=="function" || typeof qShareSave_!=="function") return;
+  qShareLoad_("uploadStatus", function(st){
+    st=(st && typeof st==="object")?st:{}; st.items=st.items||{};
+    const old=st.items[name]||{}, it=Object.assign({}, old, { ok:true, at:fmt(new Date()), rows:rows||old.rows, msg:"QMS 화면에서 수동 업로드" });
+    if(file && file.lastModified) it.mtime=fmt(new Date(file.lastModified));
+    st.items[name]=it; qShareSave_("uploadStatus", st);
+    try{ __qmsUpSt.data=st; __qmsUpSt.at=Date.now(); qmsUpwPaint_(); }catch(_){}
   });
 }
 
@@ -40254,6 +40269,9 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
    수정할 때마다 맨 위에 한 줄(또는 새 REV) 추가 + QMS_BUILD·배지 번호 올림.
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
+  { rev:"10.25", date:"2026-12-11", items:[
+    ["데이터 업로드","QMS 화면에서 수동 업로드가 모두 성공하면 '자동 업로드 상태'도 성공으로 기록 → 상단 '자동 업로드 문제' 알림이 바로 사라짐"]
+  ]},
   { rev:"10.25", date:"2026-12-10", items:[
     ["전체","📜 REV 이력 창 추가 (왼쪽 아래 📜 REV) · 실제 업로드 기록 표시 · 인쇄"],
     ["전체","← 뒤로가기: 화면 이동을 기록 → 화면 제목 옆 [← 뒤로]·폰/브라우저 뒤로가기로 이전 화면"],
