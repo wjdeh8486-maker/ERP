@@ -11502,6 +11502,8 @@ function shipJudgeGateBySn_(draw, cb, targetSns){
     var master=data.master, list=data.list||[];
     var needKeys=(typeof QC_COLS!=="undefined"?QC_COLS:[]).map(function(c){return c.key;})
       .filter(function(k){ return !skip[k] && master[k]==="Y"; });
+    var __tcNeed=(typeof tcHoleNeed_==="function") && tcHoleNeed_(draw), __tcMap=__tcNeed?tcHoleDoneMap_(draw):null, __tcOld=__tcNeed?tcHoleOldTails_(draw, list):{};   // [추가 2026-12-15] TC HOLE(수입 일보 체크)
+    if(__tcNeed) needKeys.push("tchole");
     if(!needKeys.length){ cb({fail:false, mode:"none", passCnt:9999, totalSn:0, missLabels:[]}); return; }
 
     // 검사종합 기록을 S/N 유무로 분리 (GS가 S/N 없는 건 "NO_SN"으로 반환)
@@ -11517,7 +11519,8 @@ function shipJudgeGateBySn_(draw, cb, targetSns){
       // NO_SN 기록 중 하나라도 합격이면 완료로 인정
       var done=snlessRecs.some(function(r){ return r.judge==="합격"; });
       var miss={};
-      if(!done){ snlessRecs.forEach(function(r){ needKeys.forEach(function(k){ if(!r[k]||r[k]==="") miss[k]=true; }); }); }
+      if(!done){ snlessRecs.forEach(function(r){ needKeys.forEach(function(k){ if(k!=="tchole" && (!r[k]||r[k]==="")) miss[k]=true; }); }); }
+      if(__tcNeed && !__tcMap.any && !snlessRecs.some(function(r){ return tcHoleItOld_(r, tcHoleDay_(draw)); })){ done=false; miss.tchole=true; }
       cb({ fail:false, mode:"nosn", snlessDone:done, hasRecord:true, missLabels:Object.keys(miss).map(shipJudgeKeyLabel_) });
       return;
     }
@@ -11547,7 +11550,7 @@ function shipJudgeGateBySn_(draw, cb, targetSns){
     var passCnt=0, snPerMiss={};
     checkSns.forEach(function(sn){
       var cur=bySn[sn]||{};
-      var miss=needKeys.filter(function(k){ return !cur[k]; });
+      var miss=needKeys.filter(function(k){ return k==="tchole" ? !(__tcMap.done[insSnTail_(sn)] || __tcOld[insSnTail_(sn)]) : !cur[k]; });
       if(miss.length){ snPerMiss[sn]=miss.map(shipJudgeKeyLabel_); }
       else passCnt++;
     });
@@ -11557,7 +11560,7 @@ function shipJudgeGateBySn_(draw, cb, targetSns){
   };
   // 검사종합 캐시(3분) + 당일 검사일보
   var withLogs=function(data){
-    if(typeof insGateLoadLogs_==="function"){ insGateLoadLogs_(function(logs){ finish(data, logs); }); }
+    if(typeof insGateLoadLogs_==="function"){ insGateLoadLogs_(function(logs){ if(typeof tcHoleNeed_==="function" && tcHoleNeed_(draw) && typeof qchistLogSheets_==="function"){ qchistLogSheets_(function(){ finish(data, logs); }); return; } finish(data, logs); }); }
     else finish(data, null);
   };
   var ce=__gateQcCache[d];
@@ -11568,6 +11571,7 @@ function shipJudgeGateBySn_(draw, cb, targetSns){
     .catch(function(){ cb({fail:true}); });
 }
 function shipJudgeKeyLabel_(k){
+  if(k==="tchole") return "TC HOLE";
   if(typeof QC_COLS==="undefined") return k;
   for(var i=0;i<QC_COLS.length;i++){ if(QC_COLS[i].key===k) return QC_COLS[i].label; }
   return k;
@@ -29804,7 +29808,11 @@ function qcMasterEdit_(partNo, master){
     +QC_COLS.map(function(c){ var cur=master && master[c.key]==="Y", v=String(vals[c.key]||"").toUpperCase();
         return '<tr><td style="padding:7px;border-bottom:1px solid #F2F4F7;font-weight:700;">'+E(c.label)+'</td><td style="padding:7px;border-bottom:1px solid #F2F4F7;text-align:center;">'+(cur?'<span style="color:#1D9E75;font-weight:800;">● 필수</span>':'<span style="color:#98A2B3;">○ 없음</span>')+'</td>'
           +'<td style="padding:7px;border-bottom:1px solid #F2F4F7;text-align:center;"><select data-k="'+c.key+'" style="height:32px;border:1px solid #D0D5DD;border-radius:8px;padding:0 6px;"><option value=""'+(v===""?' selected':'')+'>자동</option><option value="Y"'+(v==="Y"?' selected':'')+'>필수(Y)</option><option value="N"'+(v==="N"?' selected':'')+'>제외(N)</option></select></td></tr>'; }).join("")
+    +(function(){ var on=(typeof tcHoleNeed_==="function") && tcHoleNeed_(partNo), inf=on?tcHoleInfo_(partNo):null;
+        return '<tr style="background:#FFF7ED;"><td style="padding:7px;border-bottom:1px solid #F2F4F7;font-weight:700;color:#9A3412;">TC HOLE<div style="font-size:11px;font-weight:600;color:#B54708;">사전 예방 · 검사종합 미반영</div></td><td style="padding:7px;border-bottom:1px solid #F2F4F7;text-align:center;">'+(on?'<span style="color:#C2410C;font-weight:800;">● 필수</span>'+(inf&&inf.day?'<div style="font-size:11px;color:#98A2B3;">'+E(inf.day)+' 지정</div>':''):'<span style="color:#98A2B3;">○ 없음</span>')+'</td>'
+          +'<td style="padding:7px;border-bottom:1px solid #F2F4F7;text-align:center;"><select data-tc="1" style="height:32px;border:1px solid #FDBA74;border-radius:8px;padding:0 6px;"><option value=""'+(on?'':' selected')+'>없음</option><option value="Y"'+(on?' selected':'')+'>필수(Y)</option></select></td></tr>'; })()
     +'</tbody></table>'
+    +'<div style="font-size:11.5px;color:#9A3412;margin-top:6px;">TC HOLE 필수 = 수입 검사 일보에서 <b>TC HOLE</b> 체크가 된 S/N만 출하 가능 (출하검사 일보 빨간 행·출고 라벨 인쇄 차단·출하판정 출하불가)</div>'
     +'<label style="display:block;margin-top:10px;font-weight:700;font-size:12.5px;">수정 사유 (필수)<textarea id="qcm-note" rows="2" style="width:100%;box-sizing:border-box;margin-top:4px;border:1px solid #D0D5DD;border-radius:8px;padding:8px;font:inherit;font-size:13px;" placeholder="예: 도면 Rev.C부터 LEAK 검사 삭제 (고객 승인 09/30) / 신규 도번 — 도면상 BOLT·FLOW 필수">'+E(ov?ov.note:"")+'</textarea></label>'
     +(ov?'<div style="font-size:12px;color:#B54708;margin-top:6px;">현재 수동 수정 적용 중 — '+E(ov.by)+' · '+E(ov.at)+'</div>':'')
     +'<details style="margin-top:10px;font-size:12px;color:#667085;"><summary style="cursor:pointer;color:#1D4ED8;">수정 이력</summary><div id="qcm-log">불러오는 중…</div></details></div>'
@@ -29818,7 +29826,12 @@ function qcMasterEdit_(partNo, master){
     if(e.target===d || q==="close"){ d.remove(); return; }
     if(q==="reset"){ d.querySelectorAll("select[data-k]").forEach(function(s){ s.value=""; }); return; }
     if(q==="save"){ var v={}; d.querySelectorAll("select[data-k]").forEach(function(s){ v[s.getAttribute("data-k")]=s.value; }); var note=String(d.querySelector("#qcm-note").value||"").trim();
-      if(!note){ alert("수정 사유를 적어 주세요."); return; } if(!url){ alert("서버 연결이 없습니다."); return; }
+      if(!note){ alert("수정 사유를 적어 주세요."); return; }
+      try{ var __tcs=d.querySelector("select[data-tc]"), __tcOn=!!(__tcs && __tcs.value==="Y"), __tcWas=(typeof tcHoleNeed_==="function") && tcHoleNeed_(partNo);   // [추가 2026-12-15] TC HOLE은 이 앱 공유 저장
+        var __srvCh=Object.keys(v).some(function(k){ return String(v[k]||"").toUpperCase()!==String(vals[k]||"").toUpperCase(); });
+        if(__tcs && __tcOn!==__tcWas){ tcHoleSet_(partNo, __tcOn, note);
+          if(!__srvCh){ d.remove(); try{ if(typeof showToast==="function") showToast("🎯 TC HOLE "+(__tcOn?"필수 지정":"해제")+" — "+partNo); }catch(_){} try{ if(qchistLast) qchistRender(qchistLast); }catch(_){} return; } } }catch(_){}
+      if(!url){ alert("서버 연결이 없습니다."); return; }
       var btn=e.target; btn.disabled=true; btn.textContent="저장 중…";
       fetch(url,{ method:"POST", headers:{ "Content-Type":"text/plain;charset=utf-8" }, body:JSON.stringify({ mode:"qcMasterSet", partNo:partNo, vals:v, note:note, by:(typeof sdWho_==="function"?sdWho_():"") }) })
         .then(function(r){ return r.json(); }).then(function(res){ if(!res || !res.success) throw new Error((res&&res.error)||"저장 실패");
@@ -29911,7 +29924,7 @@ function qchistRender(data){
   data = qchistMergeSn_(data);
   qchistLast = data;                       // 재정렬용 저장
   const master = data.master;
-  const list   = data.list || [];
+  let list     = data.list || [];
   const partNo = data.partNo || "";
   // MASTER 카드
   if(!master){
@@ -29925,7 +29938,15 @@ function qchistRender(data){
     qchistSetStatus("MASTER 없음");
     return;
   }
-  const reqCount = QC_COLS.reduce(function(n,c){ return n + (master[c.key]==="Y" ? 1 : 0); }, 0);
+  // [추가 2026-12-15] TC HOLE — 사전 예방 전용(검사종합 미반영): 대상은 MASTER 수정 창, 완료는 수입 검사 일보 TC 체크
+  const tcNeed = (typeof tcHoleNeed_==="function") && tcHoleNeed_(partNo);
+  const tcMap  = tcNeed ? tcHoleDoneMap_(partNo) : null; if(tcNeed) tcHoleLogsKick_();
+  const tcDay  = tcNeed ? tcHoleDay_(partNo) : "";
+  if(tcNeed){ list = list.map(function(r){ const dt=tcMap.done[insSnTail_(r.sn)]; const o=Object.assign({}, r, { __tc:dt||"" });
+    if(!dt && tcHoleItOld_(r, tcDay)){ o.__tc="-old"; return o; }   // 지정 전 검사분(출하 완료) → 해당 없음
+    if(!dt){ const ms=(r.missing && r.missing!=="-") ? String(r.missing).split(/,\s*/) : []; if(ms.indexOf("TC HOLE")<0) ms.push("TC HOLE"); o.missing=ms.join(", "); o.judge="불합격"; }
+    return o; }); }
+  const reqCount = QC_COLS.reduce(function(n,c){ return n + (master[c.key]==="Y" ? 1 : 0); }, 0) + (tcNeed?1:0);
   document.getElementById("qchist-master").innerHTML =
     '<div class="qchist-inner" style="padding:14px 16px;">'
     + '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">'
@@ -29940,6 +29961,7 @@ function qchistRender(data){
     +   '<table style="width:100%;border-collapse:collapse;font-size:13px;text-align:center;">'
     +     '<thead><tr style="background:#1F2A44;color:#fff;">'
     +       QC_COLS.map(function(c){ return '<th style="padding:9px 8px;">' + c.label + '</th>'; }).join("")
+    +       '<th style="padding:9px 8px;background:#8A3A12;" title="사전 예방 전용 — 검사종합에는 없음. 수입 검사 일보 TC HOLE 체크로 완료 판정">TC HOLE</th>'
     +     '</tr></thead>'
     +     '<tbody><tr>'
     +       QC_COLS.map(function(c){
@@ -29948,6 +29970,7 @@ function qchistRender(data){
                 + (req ? '<span style="color:#1D9E75;font-weight:700;font-size:15px;">●</span>'
                        : '<span style="color:#D5DAE4;font-size:15px;">○</span>') + '</td>';
             }).join("")
+    +       '<td style="padding:10px 8px;border-top:1px solid #EEF1F5;background:#FFF7ED;">' + (tcNeed ? '<span style="color:#C2410C;font-weight:700;font-size:15px;">●</span>' : '<span style="color:#D5DAE4;font-size:15px;">○</span>') + '</td>'
     +     '</tr></tbody>'
     +   '</table>'
     + '</div></div>';
@@ -29979,7 +30002,10 @@ function qchistRender(data){
       }
       else            inner = '<span style="color:#E02424;font-weight:700;">✕</span>'; // 누락
       return '<td style="padding:8px;text-align:center;border-bottom:1px solid #EEF1F5;">' + inner + '</td>';
-    }).join("");
+    }).join("")
+      + '<td style="padding:8px;text-align:center;border-bottom:1px solid #EEF1F5;background:#FFFBF5;">' + (!tcNeed ? '<span style="color:#C6CCD6;">–</span>'
+          : r.__tc==="-old" ? '<span title="TC HOLE 지정(' + qcEsc(tcDay) + ') 전 검사분 — 대상 아님" style="color:#C6CCD6;">–</span>'
+          : (r.__tc ? '<span title="수입 검사 일보 TC HOLE 체크" style="color:#C2410C;font-weight:700;font-size:11.5px;white-space:nowrap;">' + qcEsc(/^\d{4}-/.test(r.__tc)?r.__tc.slice(5):r.__tc) + '</span>' : '<span style="color:#E02424;font-weight:700;">✕</span>')) + '</td>';
     const isFail = r.judge==="불합격";
     return '<tr style="background:' + (isFail ? "#FEF5F5" : "#fff") + ';">'
       + '<td style="padding:8px 12px;font-weight:600;border-bottom:1px solid #EEF1F5;white-space:nowrap;">' + qcEsc(r.sn) + '</td>'
@@ -29997,13 +30023,14 @@ function qchistRender(data){
     +   '<span style="font-size:12.5px;color:#E02424;font-weight:700;">불합격 ' + fail + '</span>'
     +   '<span style="font-size:12px;color:#6B7280;">총 ' + list.length + '건</span>'
     + '</div>'
-    + '<div style="font-size:11.5px;color:#8A93A6;margin-bottom:8px;">정렬 기준은 상단 드롭다운에서 변경 (최근검사일/S/N) · <span style="color:#1D9E75;font-weight:700;">날짜</span> = 검사 완료일(사진 찾기용) · <span style="color:#2B5BB5;font-weight:700;border-bottom:2px dotted #2B5BB5;">날짜<sup style="font-size:8.5px;">일보</sup></span> = 검사종합엔 없고 검사일보에만 있음(붙여넣기 누락 확인) · <span style="color:#E02424;font-weight:700;">✕</span> = 누락(필수인데 미실시) · – = 해당 없음</div>'
+    + '<div style="font-size:11.5px;color:#8A93A6;margin-bottom:8px;">정렬 기준은 상단 드롭다운에서 변경 (최근검사일/S/N) · <span style="color:#1D9E75;font-weight:700;">날짜</span> = 검사 완료일(사진 찾기용) · <span style="color:#2B5BB5;font-weight:700;border-bottom:2px dotted #2B5BB5;">날짜<sup style="font-size:8.5px;">일보</sup></span> = 검사종합엔 없고 검사일보에만 있음(붙여넣기 누락 확인) · <span style="color:#E02424;font-weight:700;">✕</span> = 누락(필수인데 미실시) · – = 해당 없음 · <b style="color:#C2410C;">TC HOLE</b> = 수입 검사 일보 TC 체크 기준(검사종합 미반영)</div>'
     + '<div class="qchist-tablebox" style="overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid #E5EAF1;border-radius:8px;">'
     +   '<table style="width:100%;border-collapse:collapse;font-size:13px;">'
     +     '<thead><tr style="background:#1F2A44;color:#fff;position:sticky;top:0;z-index:2;">'
     +       '<th style="padding:9px 12px;text-align:center;white-space:nowrap;">S/N</th>'
     +       '<th style="padding:9px 12px;text-align:center;white-space:nowrap;">최근검사일</th>'
     +       QC_COLS.map(function(c){ return '<th style="padding:9px 8px;text-align:center;">' + c.label + '</th>'; }).join("")
+    +       '<th style="padding:9px 8px;text-align:center;background:#8A3A12;white-space:nowrap;">TC HOLE</th>'
     +       '<th style="padding:9px 12px;text-align:center;">누락검사</th>'
     +       '<th style="padding:9px 12px;text-align:center;white-space:nowrap;">판정</th>'
     +     '</tr></thead>'
@@ -32942,6 +32969,7 @@ var INS_CFG = {
       {label:"검사수",leaf:{key:"insCnt", kind:"num",  w:7}},
       {label:"양품수",leaf:{key:"goodCnt",kind:"num",  w:7}},
       {label:"수입검사", leaf:{key:"led", kind:"check", chk:"LED", w:8}},
+      {label:"TC HOLE", leaf:{key:"tc", kind:"check", chk:"TC", w:8}},   // [추가 2026-12-15] TC HOLE 검사(사전 예방 · 검사종합 미반영)
       {label:"수입검사 부적합", subs:[
         {key:"d_scr",label:"기스",kind:"num",w:5},{key:"d_dnt",label:"찍힘",kind:"num",w:5},
         {key:"d_stn",label:"얼룩",kind:"num",w:5},{key:"d_etc",label:"기타",kind:"num",w:5}]},
@@ -33294,6 +33322,11 @@ function insRender(){
         __fnMiss=insFnMissingRows_(rows); __fnBanner=insFnMissingAll_(); }
       if(insType==="shipping"){ rows.forEach(function(r, ri){ var m=insGateMissFor_(r); if(m) __gateBanner.push({ draw:r.draw, sn:r.sn, ri:ri, miss:m }); }); if(!INS_SHIP_GATE_OFF) setTimeout(function(){ try{ insShipGateScan_(rows); }catch(_){} }, 1500); }
     }catch(_){}
+    // [추가 2026-12-15] TC HOLE 미검사 — 수입(체크 안 함)·출하(출하 금지)
+    var __tcMiss={}, __tcBanner=[];
+    try{ if((insType==="incoming"||insType==="shipping") && typeof tcHoleRowMiss_==="function" && tcHoleList_().length){ var __tcAny=false;
+      rows.forEach(function(r, ri){ if(!r || !tcHoleNeed_(r.draw)) return; __tcAny=true; var m=tcHoleRowMiss_(insType, r); if(m){ __tcMiss[ri]=m; __tcBanner.push({ draw:String(r.draw||"").trim(), ri:ri, miss:m }); } });
+      if(__tcAny) tcHoleLogsKick_(); } }catch(_){}
     // 2행 헤더
   var head1="", head2="";
   cfg.groups.forEach(function(g){
@@ -33402,7 +33435,9 @@ function insRender(){
     var __over=(insType==="shipping" && __rowOutOver[ri]);
     var __tapPin=__tapPinNeed[ri];
     var __fnM=(typeof __fnMiss!=="undefined")?__fnMiss[ri]:null, __gtM=(insType==="shipping" && typeof insGateMissFor_==="function")?insGateMissFor_(row):null;
-    var __trStyle=__over?' style="background:#FFE1C2;" title="⚠ 출고NO 중복/초과 — 같은 출고NO의 검사수 합이 주문수량을 초과했습니다"'
+    var __tcM=__tcMiss[ri];
+    var __trStyle=__tcM?(insType==="shipping"?' style="background:#FDD5D2;box-shadow:inset 4px 0 0 #D92D20;" title="⛔ 출하 금지 — TC HOLE 미검사 S/N: '+insEsc(__tcM.join(", "))+' (수입 검사 일보에서 TC HOLE 검사·체크 필요)"':' style="background:#FFE3CC;box-shadow:inset 4px 0 0 #E8590C;" title="⚠ TC HOLE 검사 대상 — 검사 후 TC HOLE 칸을 체크하세요 (체크 없으면 출하 불가)"')
+      :__over?' style="background:#FFE1C2;" title="⚠ 출고NO 중복/초과 — 같은 출고NO의 검사수 합이 주문수량을 초과했습니다"'
       :(__dup?' style="background:#FFEDED;" title="⚠ 같은 도번+S/N이 다른 행에도 있습니다 — 재입고 후 다시 검사한 것이면 비고에 \'재검사\'라고 적으세요"'
       :(insIsReinsp_(row)?' style="background:#F4F0FF;" title="🔁 재검사 행 — 같은 S/N 중복·출고NO 초과·완료수량 계산에서 제외"'
       :(__gtM?' style="background:#FDE2E1;" title="⛔ 출하 전 미검사: '+insEsc(insGateMissTxt_(row)||__gtM.join(", "))+'"'
@@ -33419,6 +33454,7 @@ function insRender(){
     + '<div style="font-size:12px;color:#5A6478;margin-bottom:10px;">도번을 입력/스캔하면 자동으로 채워지고, 각 칸은 직접 수정할 수 있습니다. 체크박스는 엑셀에서 ■/□ 로 나옵니다.</div>'
     + (__dupBanner.length?('<div style="background:#FDECEC;border:1px solid #E4B4B4;border-radius:8px;padding:9px 12px;margin-bottom:10px;color:#C0392B;font-weight:700;font-size:13px;">⚠ 중복 입력 '+__dupBanner.length+'건 '+insDupStateTxt_()+' <button type="button" onclick="insDupRescan_(insType)" style="margin:0 6px;padding:2px 8px;border:1px solid #E4B4B4;border-radius:6px;background:#fff;color:#B42318;font-weight:700;cursor:pointer;font-size:12px;">↻ 다시 확인</button>— 같은 도번+S/N이 여러 행에 있습니다 (S/N 없는 품목은 <b>같은 날·같은 검사수</b> 줄이 2개 이상 — 실제로 다른 LOT이면 비고에 <b>별도LOT</b>). (납품 후 재입고해 다시 검사한 것이면 그 행 비고에 <b>재검사</b>라고 적으면 중복에서 빠집니다 · 폐기 후 같은 각인으로 재제작했으면 폐기한 행의 조치내용·비고에 <b>폐기</b>가 있으면 그 뒤 기록은 자동으로 빠집니다) 검사종합 이동 전 확인해 중복을 제거하세요.<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;">'+__dupBanner.slice(0,20).map(function(d){ return '<span style="display:inline-block;background:#fff;border:1px solid #E4B4B4;border-radius:6px;padding:3px 8px;font-weight:400;font-size:12px;white-space:nowrap;"><b style="color:#1F2A44;">'+insEsc(d.draw)+'</b> <span style="color:#8A93A6;">/</span> <b style="color:#C0392B;">'+insEsc(d.sn)+'</b>'+((d.dates&&d.dates.length)?' <span style="color:#8A93A6;">('+d.dates.slice().sort().map(function(x){ return String(x).slice(5).replace("-","."); }).join(", ")+(d.dates.length===1?' 같은 날 2건':'')+(d.items&&d.items.length?' · '+insEsc(d.items.join("·")):'')+')</span>':'')+'</span>'; }).join("")+(__dupBanner.length>20?'<span style="color:#8A1F1F;font-size:12px;align-self:center;">… 외 '+(__dupBanner.length-20)+'건</span>':'')+'</div></div>'):'')
     + (__outNoOverList.length?('<div style="background:#FFF3E6;border:1px solid #F0C48A;border-radius:8px;padding:9px 12px;margin-bottom:10px;color:#B45309;font-weight:700;font-size:13px;">\u26A0 출고NO 중복/초과 '+__outNoOverList.length+'건 — 개별 출고NO(주문)의 배분 합계가 주문수량을 넘었습니다. (콤마·슬래시로 묶인 출고NO는 개별 주문으로 분해해 계산 · MAIN 수량 기준)<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;">'+__outNoOverList.slice(0,20).map(function(d){ return '<span style="display:inline-block;background:#fff;border:1px solid #F0C48A;border-radius:6px;padding:3px 8px;font-weight:400;font-size:12px;white-space:nowrap;"><b style="color:#1F2A44;">'+insEsc(d.outNo)+'</b> <span style="color:#8A93A6;">합</span> <b style="color:#B45309;">'+d.sum+'</b> &gt; 수량 '+d.qty+'</span>'; }).join("")+(__outNoOverList.length>20?'<span style="color:#8A5A00;font-size:12px;align-self:center;">… 외 '+(__outNoOverList.length-20)+'건</span>':'')+'</div></div>'):'')
+    + (__tcBanner.length?('<div style="background:'+(insType==="shipping"?'#FDECEC':'#FFF1E6')+';border:2px solid '+(insType==="shipping"?'#D92D20':'#E8590C')+';border-radius:8px;padding:9px 12px;margin-bottom:10px;color:'+(insType==="shipping"?'#B42318':'#B5470B')+';font-weight:700;font-size:13px;">'+(insType==="shipping"?('⛔ TC HOLE 미검사 '+__tcBanner.length+'건 — <b>출하 금지</b>. 수입 검사 일보에서 TC HOLE 검사(체크)가 안 된 S/N입니다. 검사·체크 후 출하하세요.'):('⚠ TC HOLE 검사 대상 '+__tcBanner.length+'건 — TC HOLE 검사 후 <b>TC HOLE</b> 칸을 체크하세요. 체크가 없으면 출하할 수 없습니다.'))+' 도번을 누르면 해당 행으로 이동합니다.<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;">'+__tcBanner.slice(0,30).map(function(d){ return '<span onclick="insTapPinScrollTo_('+d.ri+')" style="cursor:pointer;display:inline-block;background:#fff;border:1px solid #E4B4B4;border-radius:6px;padding:3px 8px;font-weight:700;font-size:12px;white-space:nowrap;">'+insEsc(d.draw)+' · S/N '+insEsc(d.miss.join(","))+'</span>'; }).join("")+(__tcBanner.length>30?'<span style="font-size:12px;align-self:center;">… 외 '+(__tcBanner.length-30)+'건</span>':'')+'</div></div>'):'')
     + (__gateBanner.length?('<div style="background:#FDECEC;border:1px solid #E4B4B4;border-radius:8px;padding:9px 12px;margin-bottom:10px;color:#B42318;font-weight:700;font-size:13px;">⛔ 출하 전 미검사 '+__gateBanner.length+'건 — 필수검사(치수·기능 등)가 끝나지 않은 제품입니다. 도번을 누르면 해당 행(빨간색)으로 이동합니다. <button type="button" onclick="insGateRecheck_()" title="저장해 둔 판정·서버 자료를 버리고 지금 다시 읽어 판정" style="margin-left:6px;padding:2px 8px;border:1px solid #E4B4B4;border-radius:6px;background:#fff;color:#B42318;font-weight:700;cursor:pointer;font-size:12px;">↻ 다시 확인</button><div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;">'+__gateBanner.slice(0,30).map(function(d){ return '<span onclick="insTapPinScrollTo_('+d.ri+')" style="cursor:pointer;display:inline-block;background:#fff;border:1px solid #E4B4B4;border-radius:6px;padding:3px 8px;font-weight:700;font-size:12px;white-space:nowrap;">'+insEsc(d.draw)+' · <span title="행 S/N: '+insEsc(String(d.sn||""))+'">'+insEsc(insGateMissTxt_(insState.shipping.rows[d.ri]||{})||d.miss.join(","))+'</span></span>'; }).join("")+'</div></div>'):'')
     + (__fnBanner.length?('<div style="background:#FFF3E6;border:1px solid #F5C08A;border-radius:8px;padding:9px 12px;margin-bottom:10px;color:#B45309;font-weight:700;font-size:13px;">⚠ 기능검사 미완료 '+__fnBanner.length+'건 — 필수검사 정의에서 기능검사(LEAK·FLOW·가압·진공) 대상인데 소형·대형 어디에도 체크가 없습니다(소형·대형 동일 표시). 도번을 누르면 해당 행(주황색)으로 이동합니다 — 다른 화면의 도번이면 그 화면으로 전환됩니다.<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;">'+__fnBanner.slice(0,30).map(function(d){ return '<span onclick="insFnGoto_(\''+d.type+'\','+d.ri+')" style="cursor:pointer;display:inline-block;background:#fff;border:1px solid #F5C08A;border-radius:6px;padding:3px 8px;font-weight:700;font-size:12px;white-space:nowrap;">'+insEsc(d.draw)+' · '+insEsc(d.miss.join(","))+(d.type!==insType?' <span style="font-weight:400;color:#8A93A6;">('+(d.type==="measureL"?"대형":"소형")+')</span>':'')+'</span>'; }).join("")+'</div></div>'):'')
     + (__tapPinBanner.length?('<div style="background:#FFF8E1;border:1px solid #F0D9A0;border-radius:8px;padding:9px 12px;margin-bottom:10px;color:#8A5A00;font-weight:700;font-size:13px;">⚠ '+(__tapPinType==="tap"?"TAP(공정검사)":"PIN 압입")+' 미체크 '+__tapPinBanner.length+'건 — 아래 도번을 누르면 해당 행(노란색)으로 이동합니다.<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;">'+__tapPinBanner.slice(0,30).map(function(d){ return '<span onclick="insTapPinScrollTo_('+d.ri+')" style="cursor:pointer;display:inline-block;background:#fff;border:1px solid #F0D9A0;border-radius:6px;padding:3px 8px;font-weight:700;font-size:12px;white-space:nowrap;color:#8A5A00;">'+insEsc(d.draw)+' ▸</span>'; }).join("")+(__tapPinBanner.length>30?'<span style="color:#8A5A00;font-size:12px;align-self:center;">… 외 '+(__tapPinBanner.length-30)+'건</span>':'')+'</div></div>'):'')
@@ -33559,7 +33595,7 @@ function insRender(){
     el.querySelectorAll(".ins-dwg-open").forEach(function(ic){ ic.addEventListener("click",function(e){ e.stopPropagation(); var __r=+ic.getAttribute("data-ri"); var __di=el.querySelector('input[data-ri="'+__r+'"][data-key="draw"]'); var __dv=String((__di&&__di.value)||"").trim(); if(!__dv){ alert("도번을 먼저 입력하세요."); return; } if(typeof openDrawing==="function") openDrawing(__dv); }); });
     // 출고NO → 분출LIST 관리번호 매칭 → 라벨(70×40mm) 인쇄
     el.querySelectorAll(".ins-urg").forEach(function(ub){ ub.addEventListener("click", function(e){ e.stopPropagation(); var __r=+ub.getAttribute("data-ri"), __row=insState[insType].rows[__r]; if(__row) insDrawGuide_(__row.draw, __r, true); }); });   // [추가] 미납·검수·분출만 보기
-    el.querySelectorAll(".ins-outno-label").forEach(function(ic){ ic.addEventListener("click",function(e){ e.stopPropagation(); var __r=+ic.getAttribute("data-ri"); var __oi=el.querySelector('input[data-ri="'+__r+'"][data-key="outNo"]'); var __ov=String((__oi&&__oi.value)||"").trim(); if(!__ov){ alert("출고NO를 먼저 입력하세요."); return; } if(typeof dispatchLabelsByOutNo_==="function") dispatchLabelsByOutNo_(__ov); }); });
+    el.querySelectorAll(".ins-outno-label").forEach(function(ic){ ic.addEventListener("click",function(e){ e.stopPropagation(); var __r=+ic.getAttribute("data-ri"); var __oi=el.querySelector('input[data-ri="'+__r+'"][data-key="outNo"]'); var __ov=String((__oi&&__oi.value)||"").trim(); if(!__ov){ alert("출고NO를 먼저 입력하세요."); return; } try{ var __rr=(insState[insType]&&insState[insType].rows||[])[__r]; var __tm=(__rr && typeof tcHoleMissing_==="function")?tcHoleMissing_(__rr.draw, __rr.sn):null; if(__tm){ alert("⛔ 출하 금지 — TC HOLE 미검사\n\n도번 "+__rr.draw+" · S/N "+__tm.join(", ")+"\n\n수입 검사 일보에서 TC HOLE 검사 후 TC HOLE 칸을 체크해야 출고 라벨을 인쇄할 수 있습니다."); return; } }catch(_){} if(typeof dispatchLabelsByOutNo_==="function") dispatchLabelsByOutNo_(__ov); }); });
     // S/N 사진 인식(업로드) — 그 행에 바로 채움
     (function(){
       var f=document.getElementById("ins-sn-ocr-file");
@@ -33990,12 +34026,15 @@ function insImportExcel(file){
       for(var i=1;i<aoa.length;i++){ var c0=String((aoa[i]&&aoa[i][0])||"").trim(); if(/^\d+$/.test(c0)){ start=i; break; } }
       if(start<0){ alert("데이터 행을 찾지 못했습니다. (엑셀 다운로드로 받은 파일을 그대로 올려주세요)"); return; }
       var parsed=[];
+      // [추가 2026-12-15] TC HOLE 칸이 없는 옛 수입검사일보 파일도 칸이 밀리지 않게 (머리글에 TC HOLE 없으면 그 칸 건너뜀)
+      var __hdr=aoa.slice(0, Math.max(start,1)).map(function(x){ return (x||[]).join("|"); }).join("|"), __imLv=leaves;
+      if(insType==="incoming" && __hdr.indexOf("TC HOLE")<0) __imLv=leaves.filter(function(c){ return c.key!=="tc"; });
       for(var r=start;r<aoa.length;r++){
         var row=aoa[r]||[];
         var nonEmpty=false; for(var k=1;k<row.length;k++){ if(String(row[k]||"").trim()!==""){ nonEmpty=true; break; } }
         if(!nonEmpty) continue;
         var obj=insBlankRow();
-        leaves.forEach(function(c, ci){
+        __imLv.forEach(function(c, ci){
           if(c.kind==="no") return;
           var cell=row[ci];
           if(c.kind==="check"){ obj[c.key]=String(cell).indexOf("■")>=0; }
@@ -34115,7 +34154,9 @@ window.addEventListener("beforeunload", function(e){ if(__insPend.length){ e.pre
 function insExport(){
   if(insType==="processin"){ insExportProcessIn(); return; }
   if(typeof XLSX==="undefined"){ alert("엑셀 라이브러리를 불러오는 중입니다. 잠시 후 다시 시도하세요."); return; }
-  var cfg=insCfg(), leaves=insLeaves(cfg);
+  var cfg=insCfg();
+  cfg=Object.assign({}, cfg, { groups:cfg.groups.filter(function(g){ return !(g.leaf && g.leaf.key==="tc"); }) });   // [추가 2026-12-15] 다운로드 엑셀은 기존 양식 그대로 — TC HOLE 칸 제외(화면·구글시트에만)
+  var leaves=insLeaves(cfg);
   var __all=insState[insType].rows||[];
   // 다운로드 기준: 검사일이 그날 OR 조치완료일이 그날 (미조치 캐리오버는 다운로드에서 제외 — 화면에는 계속 표시)
   var rows=(insDayFilter==="all")?__all:__all.filter(function(r){ return String(r.insDate||"")===insDayFilter || String(r.actDate||"")===insDayFilter; });
@@ -34900,6 +34941,7 @@ function insGateDoneToday_(rows, draw, type, targetTail, needKey){
     }
     if(!(good>0)) continue;                                     // 양품수 없음 → 미완료
     if(type==="incoming" && needKey==="led" && !r.led) continue;   // [추가] LED는 그 행에 LED 체크가 있어야 완료
+    if(needKey==="tchole" && !(type==="incoming" && r.tc)) continue;   // [추가 2026-12-15] TC HOLE은 수입 일보 TC 체크 행만
     var def=(typeof insRowDefect_==="function")?insRowDefect_(type,r):null; var bad=def?def.qty:0;
     if(bad>0 && !String(r.actDate||"").trim()) continue;       // 부적합 미조치 → 누락
     if(targetTail){ var set=insSnSet_(r.sn); if(!set[targetTail]) continue; }   // S/N 지정 시 그 S/N 포함해야
@@ -35161,6 +35203,76 @@ function insShipGateDebounced_(draw, sn, cb, reqKeys){
   __gateDebLast=key;
   __gateDebT=setTimeout(function(){ if(__gateDebLast!==key) return; insShipGate_(draw, sn, cb, reqKeys); }, 600);
 }
+
+/* ===== 🎯 [추가 2026-12-15] TC HOLE 검사 — 사전 예방 전용 (검사종합·서버 MASTER에는 넣지 않음) =====
+   · 대상 도번: 검사 MASTER 수정 창의 [TC HOLE 필수(Y)] → 공유 저장(qShare "tcHole") — 모든 PC 공통
+   · 완료 기준: 수입 검사 일보의 TC HOLE 체크 (같은 도번+S/N · 양품수>0 · 부적합 미조치 아님)
+   · 미완료면: 수입 일보 행 강조·배너 / 출하검사 일보 빨간 행·배너·저장 경고·출고 라벨 인쇄 차단 / 출하판정 출하불가 / 검사이력조회 누락 */
+var __tcHole=null, __tcHoleShared=false, __tcLogKick=0;
+function tcHoleKey_(d){ return (typeof insNormDraw_==="function")?insNormDraw_(d):String(d||"").trim().toUpperCase(); }
+function tcHoleMerge_(v, skip){ if(!v || typeof v!=="object") return false; var ch=false;
+  Object.keys(v).forEach(function(k){ if(k===skip || !v[k]) return; var a=__tcHole[k]; if(!a || String(v[k].at||"")>String(a.at||"")){ __tcHole[k]=v[k]; ch=true; } }); return ch; }
+function tcHoleStore_(){
+  if(!__tcHole){ __tcHole={}; try{ if(typeof idbGet==="function") idbGet("tcHole").then(function(v){ if(tcHoleMerge_(v)) tcHoleRefresh_(); }).catch(function(){}); }catch(_){} }
+  if(!__tcHoleShared && typeof qShareLoad_==="function" && qShareUrl_()){ __tcHoleShared=true;
+    try{ qShareLoad_("tcHole", function(v){ if(tcHoleMerge_(v)){ try{ if(typeof idbSet==="function") idbSet("tcHole",__tcHole); }catch(_){} tcHoleRefresh_(); } }); }catch(_){} }
+  return __tcHole; }
+function tcHoleRefresh_(){ try{ if(typeof insSafeRender_==="function") insSafeRender_(); }catch(_){} try{ var v=document.getElementById("view-qchist"); if(qchistLast && (!v || v.classList.contains("active"))) qchistRender(qchistLast); }catch(_){} }
+function tcHoleNeed_(draw){ var k=tcHoleKey_(draw); if(!k) return false; var o=tcHoleStore_()[k]; return !!(o && o.on); }
+function tcHoleInfo_(draw){ return tcHoleStore_()[tcHoleKey_(draw)]||null; }
+function tcHoleList_(){ var st=tcHoleStore_(); return Object.keys(st).filter(function(k){ return st[k] && st[k].on; }).sort(); }
+function tcHoleSet_(draw, on, note, cb){
+  var k=tcHoleKey_(draw); if(!k) return; var st=tcHoleStore_();
+  var mine={ on:!!on, note:String(note||""), by:(typeof sdWho_==="function"?sdWho_():""), at:new Date().toISOString(), day:(typeof insToday_==="function"?insToday_():"") };
+  st[k]=mine; try{ if(typeof idbSet==="function") idbSet("tcHole",st); }catch(_){}
+  var save=function(){ __tcHole[k]=mine; try{ if(typeof idbSet==="function") idbSet("tcHole",__tcHole); }catch(_){} try{ if(typeof qShareSave_==="function") qShareSave_("tcHole", __tcHole); }catch(_){} tcHoleRefresh_(); if(cb) cb(); };
+  try{ if(typeof qShareLoad_==="function" && qShareUrl_()){ qShareLoad_("tcHole", function(v){ tcHoleMerge_(v, k); save(); }); return; } }catch(_){}   // 다른 PC 지정분과 합친 뒤 저장
+  save(); }
+// 수입 일보 행 모음: 이 PC 화면 + 공유 일보 + 시트 보관분(전체)
+function tcHoleIncRows_(){
+  var out=[], ids={}, add=function(L){ (L||[]).forEach(function(r){ if(!r) return; if(r._id){ if(ids[r._id]) return; ids[r._id]=1; } out.push(r); }); };
+  try{ add(insState.incoming && insState.incoming.rows); }catch(_){}
+  try{ add(INS_GATE_LOGS.rows && INS_GATE_LOGS.rows.incoming); }catch(_){}
+  try{ add(__qchLogSheet.rows && __qchLogSheet.rows.incoming); }catch(_){}
+  return out; }
+function tcHoleLogsKick_(){ if(Date.now()-__tcLogKick<300000) return; __tcLogKick=Date.now();
+  var n=0, fin=function(){ if(++n===2) tcHoleRefresh_(); };
+  try{ insGateLoadLogs_(fin); }catch(_){ fin(); } try{ qchistLogSheets_(fin); }catch(_){ fin(); } }
+// → { done:{S/N꼬리번호:검사일}, any:bool }
+function tcHoleDoneMap_(draw){
+  var d=tcHoleKey_(draw), done={}, any=false;
+  tcHoleIncRows_().forEach(function(r){ if(!r || !r.tc || tcHoleKey_(r.draw)!==d) return;
+    if(!insGateDoneToday_([r], draw, "incoming", "", "tchole")) return;
+    any=true; var dt=String(r.insDate||"").slice(0,10)||"O";
+    Object.keys(insSnSet_(r.sn)).forEach(function(t){ if(!done[t] || dt>done[t]) done[t]=dt; }); });
+  return { done:done, any:any }; }
+// 지정일 이전에 이미 검사된 S/N(지정 전 출하 완료분)은 TC HOLE 대상에서 제외 — 지정한 날부터 검사하는 제품만 적용
+function tcHoleDay_(draw){ var o=tcHoleInfo_(draw); return (o && o.day) || ""; }
+function tcHoleItOld_(it, day){ if(!it || !day) return false; return QC_COLS.some(function(c){ var v=String(it[c.key]||""); return /^\d{4}-\d{2}-\d{2}$/.test(v) && v<day; }); }
+function tcHoleOldTails_(draw, list){
+  var day=tcHoleDay_(draw), d=tcHoleKey_(draw), old={}; if(!day) return old;
+  var add=function(L){ (L||[]).forEach(function(r){ if(!r || tcHoleKey_(r.draw)!==d) return; var dt=String(r.insDate||"").slice(0,10); if(!/^\d{4}-\d{2}-\d{2}$/.test(dt) || dt>=day) return; Object.keys(insSnSet_(r.sn)).forEach(function(t){ old[t]=1; }); }); };
+  add(tcHoleIncRows_());
+  try{ add(INS_GATE_LOGS.rows.measureS); add(INS_GATE_LOGS.rows.measureL); }catch(_){}
+  try{ add(__qchLogSheet.rows.measureS); add(__qchLogSheet.rows.measureL); }catch(_){}
+  var srv=list; if(!srv){ try{ var ce=__gateQcCache[String(draw).trim()]||__gateQcCache[d]; srv=ce && ce.data && ce.data.list; }catch(_){} }
+  (srv||[]).forEach(function(it){ if(tcHoleItOld_(it, day)) Object.keys(insSnSet_(it.sn)).forEach(function(t){ old[t]=1; }); });   // 검사종합(서버) 검사일
+  return old; }
+// S/N 중 TC HOLE 미완료 꼬리번호 목록 (S/N이 없으면 그 도번 TC 기록이 하나도 없을 때만 ["S/N 없음"]) · 대상 아니면 null
+function tcHoleMissing_(draw, sn){
+  if(!tcHoleNeed_(draw)) return null;
+  var m=tcHoleDoneMap_(draw), tails=Object.keys(insSnSet_(sn));
+  if(!tails.length) return m.any?null:["S/N 없음"];
+  var old=tcHoleOldTails_(draw), miss=tails.filter(function(t){ return !m.done[t] && !old[t]; });
+  return miss.length?miss:null; }
+// 화면 행 판정 — 출하: 오늘 행 / 수입: 제품 행 중 TC 대상 지정일 이후 검사분
+function tcHoleRowMiss_(type, r){
+  var d=String(r && r.draw || "").trim(); if(!d || !tcHoleNeed_(d)) return null;
+  if(type==="shipping"){ if(insIsReinsp_(r) || String(r.insDate||"").slice(0,10)!==insToday_()) return null; return tcHoleMissing_(d, r.sn); }
+  if(type==="incoming"){ if(String(r.matType||"").trim()==="소재") return null; if((Number(r.insCnt)||0)<=0 && !String(r.sn||"").trim()) return null;
+    var o=tcHoleInfo_(d)||{}; if(o.day && String(r.insDate||"").slice(0,10) && String(r.insDate||"").slice(0,10)<o.day) return null;
+    return tcHoleMissing_(d, r.sn); }
+  return null; }
   
 // ===== 도번별 TAP/PIN 마스터 안내 (도면 마스터가 준비되면 작동) =====
 // 도면 검출로 만들어진 마스터: window.__tapPinMaster = { "도번(정규화)": {tap:true, pin:true} }
@@ -35424,6 +35536,11 @@ function insRowUncheckedAlert_(tr){
     if(insType!=="incoming" && insType!=="shipping") return;   // 수입=TAP, 출하=PIN 에서만
     var dEl=tr.querySelector('[data-key="draw"]');
     var d=dEl?String(dEl.value||"").trim():""; if(!d) return;
+    try{ if(typeof tcHoleNeed_==="function" && tcHoleNeed_(d)){   // [추가 2026-12-15] TC HOLE
+      var __snEl=tr.querySelector('[data-key="sn"]'), __snV=__snEl?String(__snEl.value||"").trim():"";
+      if(insType==="incoming"){ var __tcEl=tr.querySelector('[data-key="tc"]'), __mt=tr.querySelector('[data-key="matType"]');
+        if(__tcEl && !__tcEl.checked && !(__mt && String(__mt.value||"").trim()==="소재")){ var tm1="["+d+"] TC HOLE 검사 대상입니다 — TC HOLE 검사 후 TC HOLE 칸을 체크하세요! (체크 없으면 출하 불가)"; try{ insSetStatus("⚠ "+tm1, "#B5470B"); }catch(_){} insTapAlertPopup_(tm1); return; } }
+      else if(insType==="shipping"){ var __tm2=tcHoleMissing_(d, __snV); if(__tm2){ var tm2="⛔ 출하 금지 — ["+d+"] TC HOLE 미검사 S/N: "+__tm2.join(", ")+"\n수입 검사 일보에서 TC HOLE 검사·체크 후 출하하세요!"; try{ insSetStatus(tm2.split("\n")[0], "#B02A2A"); }catch(_){} insTapAlertPopup_(tm2); return; } } } }catch(_){}
     var info=(typeof tapPinLookup_==="function")?tapPinLookup_(d):null; if(!info) return;
     var __mtEl=tr.querySelector('[data-key="matType"]');   // [수정 2026-12-14] 소재 행은 TAP 경고 안 함
     if(insType==="incoming" && info.tap && !(__mtEl && String(__mtEl.value||"").trim()==="소재")){
@@ -36676,6 +36793,8 @@ function insCloudSave(){
   try{   // [추가] 기능검사 미완료(측정실) / 출하 전 미검사(출하검사) 저장 시 경고
     var __rws=(insState[t]&&insState[t].rows)||[], __lst=[];
     if(t==="measureS"||t==="measureL"){ var __fa=insFnMissingAll_(); __fa.forEach(function(d){ __lst.push(d.draw+" ("+d.miss.join(",")+")"+(d.type!==t?(d.type==="measureL"?" [대형]":" [소형]"):"")); }); if(__lst.length) insTapAlertPopup_("\u26A0 기능검사 미완료 "+__lst.length+"건 — 확인하세요!\n"+__lst.slice(0,20).join(", ")+(__lst.length>20?(" 외 "+(__lst.length-20)+"건"):"")+"\n\n필수검사 대상인데 LEAK·FLOW·가압·진공 체크가 없습니다. 표에 주황색으로 표시됩니다."); }
+    if((t==="shipping"||t==="incoming") && typeof tcHoleRowMiss_==="function"){ var __tcl=[]; __rws.forEach(function(r){ var m=tcHoleRowMiss_(t, r); if(m) __tcl.push(r.draw+" (S/N "+m.join(",")+")"); });   // [추가 2026-12-15] TC HOLE
+      if(__tcl.length) insTapAlertPopup_((t==="shipping"?"\u26D4 출하 금지 — TC HOLE 미검사 ":"\u26A0 TC HOLE 미체크 ")+__tcl.length+"건\n"+__tcl.slice(0,20).join(", ")+(__tcl.length>20?(" 외 "+(__tcl.length-20)+"건"):"")+"\n\n"+(t==="shipping"?"수입 검사 일보에서 TC HOLE 검사·체크가 안 된 S/N입니다. 출하하지 마세요.":"TC HOLE 검사 대상입니다. 검사 후 TC HOLE 칸을 체크하세요.")); }
     if(t==="shipping"){ __rws.forEach(function(r){ var m=insGateMissFor_(r); if(m) __lst.push(r.draw+" ("+(insGateMissTxt_(r)||m.join(","))+")"); }); if(__lst.length) insTapAlertPopup_("\u26D4 출하 전 미검사 "+__lst.length+"건 — 확인하세요!\n"+__lst.slice(0,20).join(", ")+(__lst.length>20?(" 외 "+(__lst.length-20)+"건"):"")+"\n\n필수검사가 끝나지 않은 제품입니다. 표에 빨간색으로 표시됩니다."); }
   }catch(_){}
   try{ if(window.__insDupCache&&window.__insDupCache[t]){ insDupRecalc_(t); if(typeof insRender==="function") insRender(); } }catch(_){}   // [V9.27] 저장 시 배너 갱신
@@ -40603,6 +40722,10 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
   { rev:"10.25", date:"2026-12-15", items:[
+    ["검사","TC HOLE 검사 추가(사전 예방 · 검사종합 미반영) — 검사 MASTER 수정 창에서 도번별 TC HOLE 필수 지정(공유 저장 tcHole) · 수입 검사 일보에 TC HOLE 체크 칸 · 검사이력조회 MASTER·S/N 표에 TC HOLE 칸(미체크 S/N 불합격)"],
+    ["검사","수입검사일보 엑셀 다운로드는 기존 양식 그대로(TC HOLE 칸 제외 · TC 체크는 화면·구글시트에 저장) / 업로드도 TC HOLE 칸 없는 파일 그대로 읽음"],
+    ["검사","TC HOLE은 지정한 날부터 검사하는 제품만 적용 — 지정 전에 검사·출하된 S/N은 검사이력조회 '–'(해당 없음), 출하판정·라벨 인쇄 차단에서 제외"],
+    ["검사","TC HOLE 미검사 출하 차단 — 출하검사 일보 빨간 행·배너·행 이동/저장 시 경고, 출고 라벨 인쇄 차단 · 출하판정 출하불가 · 수입 일보는 대상 도번 미체크 행 주황 표시"],
     ["고객부적합","귀책 구분(자사·협력사·고객·기타)과 귀책 협력사 입력 추가 · 목록에 귀책 배지 · NCR 원인자 구분이 협력사(외주)면 자동 표시 · 공유 저장(ncFault), 구글시트 열은 그대로"],
     ["고객부적합","🏢 귀책 집계 — 고객사(기본 유진테크)·연도별, 수량이 적힌 건만 부적합 1건 · 월별 귀책 구분·협력사별 건수·목록에서 바로 귀책 지정 · 🖨 인쇄"],
     ["고객부적합","귀책 집계 인쇄 — A4 가로 1페이지로 자동 맞춤(월별·협력사별 표 나란히) · 표 머리글 색상 인쇄 · 오른쪽 잘림 없앰"],
