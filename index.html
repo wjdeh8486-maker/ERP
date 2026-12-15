@@ -33309,6 +33309,7 @@ function insRender(){
       var info=(typeof tapPinLookup_==="function")?tapPinLookup_(d):null; if(!info) return;
       var need=(__tapPinType==="tap")?info.tap:info.pin; if(!need) return;
       if(r[__tapPinType]) return;                    // 이 행 자체가 체크됨
+      if(__tapPinType==="tap" && insTapHistDone_(r)) return;   // [추가] 같은 S/N이 예전 일보에서 TAP 완료
       if(__tpDoneDraw[__tpNorm(d)]) return;           // 같은 도번을 다른 행에서 체크함 → 통과
       __tapPinNeed[ri]=true;
       __tapPinBanner.push({draw:d, ri:ri});
@@ -35508,6 +35509,19 @@ async function insWriteTypeToSheet_(type, rowsIn, onlyIds){
   await post({ action:"upsertRows", fileId:INS_SHEET_FILE, sheetName:tab, header:header, rows:rows, deleteIds:deleteIds, createIfMissing:true });
 }
 
+// [추가 2026-12-15] TAP 이력 — 같은 도번+S/N이 예전 수입 일보(공유 일보·시트 보관분 전체)에서 TAP 체크됐으면 완료
+//   전에는 화면에 불러온 행만 봐서, [전체] 불러오면 사라지고 평소엔 남는 경고가 있었음 (예: 11/10 TAP 완료 → 12/10 재입고 행 경고)
+var __tapHistKick=0;
+function insTapHistDone_(r){
+  var tails=Object.keys(insSnSet_(r && r.sn)); if(!tails.length) return false;
+  var d=insNormDraw_(r.draw), done={};
+  var scan=function(L){ (L||[]).forEach(function(x){ if(!x || !x.tap || insNormDraw_(x.draw)!==d) return; Object.keys(insSnSet_(x.sn)).forEach(function(t){ done[t]=1; }); }); };
+  try{ scan(insState.incoming && insState.incoming.rows); }catch(_){}
+  try{ scan(INS_GATE_LOGS.rows && INS_GATE_LOGS.rows.incoming); }catch(_){}
+  try{ scan(__qchLogSheet.rows && __qchLogSheet.rows.incoming); }catch(_){}
+  if(Date.now()-__tapHistKick>300000){ __tapHistKick=Date.now(); var n=0, fin=function(){ if(++n===2){ try{ insSafeRender_(); }catch(_){} } };
+    try{ insGateLoadLogs_(fin); }catch(_){ fin(); } try{ qchistLogSheets_(fin); }catch(_){ fin(); } }
+  return tails.every(function(t){ return done[t]; }); }
 // [추가] 전체 행에서 TAP/PIN 대상인데 미체크인 도번 수집 (저장 시 검사)
 function insCheckTapPinUnchecked_(){
   if(insType!=="incoming" && insType!=="shipping") return [];
@@ -35525,6 +35539,7 @@ function insCheckTapPinUnchecked_(){
     var info=(typeof tapPinLookup_==="function")?tapPinLookup_(d):null; if(!info) return;
     var need=isTap?info.tap:info.pin; if(!need) return;
     if(isTap?r.tap:r.pin) return;               // 이 행 자체가 체크됨
+    if(isTap && insTapHistDone_(r)) return;      // [추가] 같은 S/N이 예전 일보에서 TAP 완료
     if(doneDraw[norm(d)]) return;               // 같은 도번을 다른 행에서 체크함 → 통과
     out.push(d);
   });
@@ -35544,8 +35559,8 @@ function insRowUncheckedAlert_(tr){
     var info=(typeof tapPinLookup_==="function")?tapPinLookup_(d):null; if(!info) return;
     var __mtEl=tr.querySelector('[data-key="matType"]');   // [수정 2026-12-14] 소재 행은 TAP 경고 안 함
     if(insType==="incoming" && info.tap && !(__mtEl && String(__mtEl.value||"").trim()==="소재")){
-      var tapEl=tr.querySelector('[data-key="tap"]');
-      if(tapEl && !tapEl.checked){
+      var tapEl=tr.querySelector('[data-key="tap"]'), __snE=tr.querySelector('[data-key="sn"]');
+      if(tapEl && !tapEl.checked && !insTapHistDone_({ draw:d, sn:(__snE?__snE.value:"") })){
         var m="["+d+"] TAP 대상인데 TAP(공정검사) 체크 없이 넘어갑니다 — 공정검사(TAP)를 확인하세요!";
         try{ if(typeof insSetStatus==="function") insSetStatus("⚠ "+m, "#B02A2A"); }catch(_){}
         insTapAlertPopup_(m);
@@ -40723,6 +40738,7 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
 var QMS_REV_LOG = [
   { rev:"10.25", date:"2026-12-15", items:[
     ["검사","TC HOLE 검사 추가(사전 예방 · 검사종합 미반영) — 검사 MASTER 수정 창에서 도번별 TC HOLE 필수 지정(공유 저장 tcHole) · 수입 검사 일보에 TC HOLE 체크 칸 · 검사이력조회 MASTER·S/N 표에 TC HOLE 칸(미체크 S/N 불합격)"],
+    ["검사","TAP 미체크 경고 — 같은 도번+S/N이 예전 수입 일보(시트 보관분 포함)에서 TAP 체크됐으면 완료로 봄 · [전체] 불러오기 여부에 따라 경고가 달라지던 문제 수정"],
     ["검사","수입검사일보 엑셀 다운로드는 기존 양식 그대로(TC HOLE 칸 제외 · TC 체크는 화면·구글시트에 저장) / 업로드도 TC HOLE 칸 없는 파일 그대로 읽음"],
     ["검사","TC HOLE은 지정한 날부터 검사하는 제품만 적용 — 지정 전에 검사·출하된 S/N은 검사이력조회 '–'(해당 없음), 출하판정·라벨 인쇄 차단에서 제외"],
     ["검사","TC HOLE 미검사 출하 차단 — 출하검사 일보 빨간 행·배너·행 이동/저장 시 경고, 출고 라벨 인쇄 차단 · 출하판정 출하불가 · 수입 일보는 대상 도번 미체크 행 주황 표시"],
