@@ -3136,6 +3136,7 @@ var QMS_GS_URL = "https://script.google.com/macros/s/AKfycbyGUt0yGmidzisFSPjwb2X
         <button type="button" id="insrep-cloudSaveBtn" title="구글시트에 저장 + 오늘 미조치 부적합을 전체 사용자에게 자동 알림" style="background:#5A3E7A;color:#fff;border:none;border-radius:8px;padding:8px 12px;font-weight:700;cursor:pointer;">☁ 공유저장</button>
         <button type="button" id="insrep-unrBtn" style="background:#8A1F1F;color:#fff;border:none;border-radius:8px;padding:8px 12px;font-weight:700;cursor:pointer;" title="부적합이 있으나 조치완료일이 비어있는 항목 보기">⚠ 미조치 부적합</button>
         <button type="button" id="insrep-histBtn" style="background:#1F2A44;color:#fff;border:none;border-radius:8px;padding:8px 12px;font-weight:700;cursor:pointer;" title="부적합 발생~조치완료 종결 이력(감사 증빙)">📋 종결 이력</button>
+        <button type="button" id="insrep-aqlBtn" onclick="aqlOpen_()" style="background:#0B5CAB;color:#fff;border:none;border-radius:8px;padding:8px 12px;font-weight:700;cursor:pointer;" title="로트 수량 → 시료 수·합격/불합격 개수 (사내 QP-950 · KS Q ISO 2859-1)">📏 AQL 샘플링</button>
         <span class="ins-vsep" aria-hidden="true"></span>
         <span style="display:inline-flex;align-items:center;gap:6px;">
           <span style="font-size:12px;color:#5A6478;font-weight:700;" title="날짜별 보기">📅</span>
@@ -3161,6 +3162,7 @@ var QMS_GS_URL = "https://script.google.com/macros/s/AKfycbyGUt0yGmidzisFSPjwb2X
             <button type="button" id="insrep-masterExBtn" style="background:#0B7A8A;color:#fff;border:none;border-radius:8px;padding:9px 12px;font-weight:700;cursor:pointer;" title="S/N을 개별 행으로 펼쳐서(26025-1~8 → 8행). 부적합은 (기스)/(찍힘) 표시된 S/N에만 배정">📋 붙여넣기용</button>
             <button type="button" onclick="insAutoPanel_()" style="background:#5B3EAE;color:#fff;border:none;border-radius:8px;padding:9px 12px;font-weight:700;cursor:pointer;" title="평일 08:50 엑셀 5종 · 08:55 붙여넣기용(S/N 펼침) 자동 다운로드 설정·현황">⏰ 자동 다운로드</button>
             <button type="button" id="insrep-sheetLoadBtn" style="background:#0B7A8A;color:#fff;border:none;border-radius:8px;padding:9px 12px;font-weight:700;cursor:pointer;" title="구글시트(4탭)에서 불러오기 — 최근 30일 + 부적합 미처리">🔄 시트에서 불러오기</button>
+            <button type="button" onclick="aqlOpen_()" style="background:#0B5CAB;color:#fff;border:none;border-radius:8px;padding:9px 12px;font-weight:700;cursor:pointer;" title="로트 수량 → 시료 수·합격/불합격 개수">📏 AQL 샘플링 조건표</button>
             <div class="mm-lab">인쇄 · 불러오기</div>
             <button type="button" id="insrep-printBtn" style="background:#334155;color:#fff;border:none;border-radius:8px;padding:9px 12px;font-weight:700;cursor:pointer;">🖨 인쇄</button>
             <input type="file" id="insrep-importFile" accept=".xlsx,.xls" style="display:none;">
@@ -36212,6 +36214,102 @@ function insGradeGuide_(){
   document.body.appendChild(ov);
 }
 
+/* [추가 2026-12-16] 📏 AQL 샘플링 조건표 (검사 일보)
+   · 사내 기준 = QP-950 수입검사 프로세스: 1~150개, 시료수 2/3/5/8/13/20, 합/불 0/1
+   · KS Q ISO 2859-1 = 1회 샘플링 · 보통검사 · 검사수준 I/II/III · 주 샘플링표(표 II-A) 화살표 규칙 */
+var AQL_N=[2,3,5,8,13,20,32,50,80,125,200,315,500,800,1250,2000];          // 시료문자 A~R 시료수
+var AQL_L="ABCDEFGHJKLMNPQR";
+var AQL_LOT=[[2,8],[9,15],[16,25],[26,50],[51,90],[91,150],[151,280],[281,500],[501,1200],[1201,3200],[3201,10000],[10001,35000],[35001,150000],[150001,500000],[500001,Infinity]];
+var AQL_LV={ "I":"AABCCDEFGHJKLMN", "II":"ABCDEFGHJKLMNPQ", "III":"BCDEFGHJKLMNPQR" };   // 로트 구간별 시료문자
+var AQL_V=["0.010","0.015","0.025","0.040","0.065","0.10","0.15","0.25","0.40","0.65","1.0","1.5","2.5","4.0","6.5"];
+var AQL_AC=[0,null,null,1,2,3,5,7,10,14,21];   // Ac=0 칸부터 대각선 순서 (null=화살표)
+var AQL_QP950=[[1,8,2],[9,15,3],[16,25,5],[26,50,8],[51,90,13],[91,150,20]];
+function aqlLotIdx_(q){ for(var i=0;i<AQL_LOT.length;i++){ if(q>=AQL_LOT[i][0] && q<=AQL_LOT[i][1]) return i; } return -1; }
+// 시료문자 위치(li)·AQL 위치(ai) → 실제 쓰는 계획 {li(사용 문자), n, ac, re, arrow}
+function aqlPlan_(li, ai){
+  var z=14-ai, k=li-z, arrow="";
+  if(k<0){ arrow="↓"; li=z; k=0; }
+  else if(k===1){ arrow="↑"; li=z; k=0; }
+  else if(k===2){ arrow="↓"; li=z+3; k=3; }
+  else if(k>10){ arrow="↑"; li=z+10; k=10; }
+  var ac=AQL_AC[k]; return { li:li, n:AQL_N[li], ac:ac, re:ac+1, arrow:arrow };
+}
+function aqlEsc_(t){ return String(t==null?"":t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function aqlFmt_(x){ return x===Infinity?"이상":Number(x).toLocaleString(); }
+function aqlState_(){
+  var g=function(id){ var e=document.getElementById(id); return e?e.value:""; };
+  return { mode:g("aql-mode")||"qp", lv:g("aql-lv")||"II", aql:g("aql-aql")||"0.65", lot:parseInt(String(g("aql-lot")).replace(/[^0-9]/g,""),10)||0 };
+}
+function aqlRender_(){
+  var s=aqlState_(); try{ localStorage.setItem("qmsAqlPref", JSON.stringify({mode:s.mode,lv:s.lv,aql:s.aql})); }catch(e){}
+  var isoBox=document.getElementById("aql-isoopt"); if(isoBox) isoBox.style.display=(s.mode==="iso")?"flex":"none";
+  var res=document.getElementById("aql-res"), tb=document.getElementById("aql-tb"), note=document.getElementById("aql-note");
+  var th='style="border:1px solid #E6EBF2;padding:7px 8px;font-size:12.5px;text-align:center;white-space:nowrap;"';
+  var rows="", hit=null, ai=AQL_V.indexOf(s.aql);
+  if(s.mode==="qp"){
+    AQL_QP950.forEach(function(r){
+      var on=(s.lot>=r[0] && s.lot<=r[1]); if(on) hit={n:r[2],ac:0,re:1,letter:"",lot:r};
+      rows+='<tr'+(on?' style="background:#FFF7D6;font-weight:800;"':'')+'><td '+th+'>'+r[0]+' ~ '+r[1]+'</td><td '+th+'>'+r[2]+'</td><td '+th+'>0 / 1</td></tr>';
+    });
+    tb.innerHTML='<thead><tr style="background:#F4F6FA;"><th '+th+'>로트 크기(개)</th><th '+th+'>시료 수(EA)</th><th '+th+'>합격 / 불합격 (Ac / Re)</th></tr></thead><tbody>'+rows+'</tbody>';
+    note.innerHTML='· 근거: <b>QP-950 수입검사 프로세스 Rev0</b> — AQL(ISO 2859) 또는 전수, 합/불 0/1 (불량 1개라도 나오면 불합격).<br>· 151개 이상은 QP-950에 정해져 있지 않습니다 → 위에서 <b>KS Q ISO 2859-1</b>을 골라 확인하세요.<br>· 시료 수가 로트 수량보다 많으면 전수 검사합니다.';
+  } else {
+    var lvs=AQL_LV[s.lv]||AQL_LV.II;
+    AQL_LOT.forEach(function(r,i){
+      var li=AQL_L.indexOf(lvs.charAt(i)), p=aqlPlan_(li, ai), on=(aqlLotIdx_(s.lot)===i);
+      if(on) hit={n:p.n,ac:p.ac,re:p.re,letter:AQL_L.charAt(li),use:AQL_L.charAt(p.li),arrow:p.arrow};
+      var useTxt=p.arrow?('<span style="color:#B0662A;" title="표 II-A 화살표 — 화살표 방향의 첫 계획을 씁니다">'+p.arrow+' '+AQL_L.charAt(p.li)+'</span>'):AQL_L.charAt(li);
+      rows+='<tr'+(on?' style="background:#FFF7D6;font-weight:800;"':'')+'><td '+th+'>'+aqlFmt_(r[0])+(r[1]===Infinity?' 이상':' ~ '+aqlFmt_(r[1]))+'</td><td '+th+'>'+AQL_L.charAt(li)+'</td><td '+th+'>'+useTxt+'</td><td '+th+'>'+p.n.toLocaleString()+'</td><td '+th+'>'+p.ac+' / '+p.re+'</td></tr>';
+    });
+    tb.innerHTML='<thead><tr style="background:#F4F6FA;"><th '+th+'>로트 크기(개)</th><th '+th+'>시료문자</th><th '+th+'>사용 계획</th><th '+th+'>시료 수(EA)</th><th '+th+'>Ac / Re</th></tr></thead><tbody>'+rows+'</tbody>';
+    note.innerHTML='· 근거: <b>KS Q ISO 2859-1</b> 1회 샘플링 · 보통 검사 · 검사수준 '+aqlEsc_(s.lv)+' · AQL '+aqlEsc_(s.aql)+'% (주 샘플링표 표 II-A).<br>· <b>Ac</b> = 불량이 이 개수 이하면 합격, <b>Re</b> = 이 개수 이상이면 불합격.<br>· "사용 계획"에 화살표(↓↑)가 있으면 표 II-A 규칙대로 화살표 방향 첫 계획의 시료 수·Ac/Re를 씁니다.<br>· 시료 수가 로트 수량보다 많으면 전수 검사합니다. 고객 기준이 따로 있으면 고객 기준이 우선입니다.';
+  }
+  if(!s.lot){ res.innerHTML='<span style="color:#8A93A6;">로트 수량을 넣으면 시료 수와 합격 판정 기준이 바로 나옵니다.</span>'; return; }
+  if(!hit){ res.innerHTML='<b style="color:#B0662A;">'+s.lot.toLocaleString()+'개는 QP-950 표(1~150개) 밖입니다.</b><br><span style="font-size:12.5px;">위 기준을 <b>KS Q ISO 2859-1</b>로 바꿔 확인하세요.</span>'; return; }
+  var all=(hit.n>=s.lot), n=all?s.lot:hit.n;
+  res.innerHTML='<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:stretch;">'
+    +'<div class="aql-kpi"><div class="aql-k">시료 수</div><div class="aql-v">'+n.toLocaleString()+'<small> EA</small></div>'+(all?'<div class="aql-s" style="color:#C0392B;">전수 검사</div>':(hit.letter?'<div class="aql-s">시료문자 '+hit.letter+(hit.arrow?(' → '+hit.arrow+' '+hit.use):'')+'</div>':''))+'</div>'
+    +'<div class="aql-kpi"><div class="aql-k">합격 (Ac)</div><div class="aql-v" style="color:#1E7A46;">'+hit.ac+'</div><div class="aql-s">불량 '+hit.ac+'개 이하</div></div>'
+    +'<div class="aql-kpi"><div class="aql-k">불합격 (Re)</div><div class="aql-v" style="color:#C0392B;">'+hit.re+'</div><div class="aql-s">불량 '+hit.re+'개 이상</div></div>'
+    +'</div><div style="margin-top:8px;font-size:13px;color:#1F2A44;">→ 로트 <b>'+s.lot.toLocaleString()+'개</b> 중 <b>'+n.toLocaleString()+'개</b>를 검사해서 불량이 <b>'+(hit.ac===0?'없으면':hit.ac+'개 이하면')+' 합격</b>, <b>'+hit.re+'개 이상이면 불합격</b>(QP-1010에 따라 처리).</div>';
+}
+function aqlOpen_(){
+  var old=document.getElementById("aql-ov"); if(old) old.remove();
+  var pref={}; try{ pref=JSON.parse(localStorage.getItem("qmsAqlPref")||"{}")||{}; }catch(e){}
+  var ov=document.createElement("div"); ov.id="aql-ov";
+  ov.style.cssText="position:fixed;inset:0;background:rgba(20,30,50,.45);z-index:2147483600;display:flex;align-items:center;justify-content:center;padding:10px;";
+  var sel='style="padding:8px 9px;border:1px solid #C9D3E0;border-radius:8px;font-size:13px;background:#fff;"';
+  var lab='style="font-size:12px;color:#5A6478;font-weight:700;"';
+  ov.innerHTML='<style>#aql-ov .aql-kpi{flex:1 1 110px;background:#F6F8FB;border:1px solid #E6EBF2;border-radius:10px;padding:9px 12px;}#aql-ov .aql-k{font-size:12px;color:#5A6478;font-weight:700;}#aql-ov .aql-v{font-size:26px;font-weight:800;color:#1F2A44;line-height:1.2;}#aql-ov .aql-v small{font-size:13px;color:#5A6478;}#aql-ov .aql-s{font-size:11.5px;color:#5A6478;}@media (max-width:520px){#aql-ov #aql-tb td,#aql-ov #aql-tb th{padding:6px 3px !important;font-size:11.5px !important;white-space:normal !important;}#aql-ov .aql-v{font-size:22px;}}</style>'
+    +'<div id="aql-panel" style="background:#fff;border-radius:12px;max-width:720px;width:100%;max-height:92vh;overflow:auto;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.25);">'
+    +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;"><div style="font-weight:800;font-size:16px;color:#1F2A44;">📏 AQL 샘플링 조건표</div><div style="display:flex;gap:6px;"><button type="button" onclick="aqlPrint_()" style="border:none;background:#334155;color:#fff;border-radius:8px;padding:6px 12px;cursor:pointer;font-weight:700;">🖨 인쇄</button><button type="button" onclick="document.getElementById(\'aql-ov\').remove()" style="border:none;background:#EEF1F6;border-radius:8px;padding:6px 12px;cursor:pointer;font-weight:700;">닫기</button></div></div>'
+    +'<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;">'
+    +'<label style="display:flex;flex-direction:column;gap:3px;"><span '+lab+'>로트 수량(개)</span><input id="aql-lot" type="number" inputmode="numeric" min="1" placeholder="예: 40" style="width:120px;padding:8px 9px;border:1px solid #0B5CAB;border-radius:8px;font-size:14px;font-weight:700;"></label>'
+    +'<label style="display:flex;flex-direction:column;gap:3px;"><span '+lab+'>기준</span><select id="aql-mode" '+sel+'><option value="qp">사내 기준 (QP-950 · 합/불 0/1)</option><option value="iso">KS Q ISO 2859-1 (AQL)</option></select></label>'
+    +'<span id="aql-isoopt" style="display:none;gap:10px;flex-wrap:wrap;">'
+    +'<label style="display:flex;flex-direction:column;gap:3px;"><span '+lab+'>검사수준</span><select id="aql-lv" '+sel+'><option value="I">I (느슨)</option><option value="II">II (일반)</option><option value="III">III (엄격)</option></select></label>'
+    +'<label style="display:flex;flex-direction:column;gap:3px;"><span '+lab+'>AQL (%)</span><select id="aql-aql" '+sel+'>'+AQL_V.map(function(v){ return '<option value="'+v+'">'+v+'</option>'; }).join("")+'</select></label>'
+    +'</span></div>'
+    +'<div id="aql-res" style="border:1px solid #DCE6F5;background:#FBFCFE;border-radius:10px;padding:10px 12px;margin-bottom:12px;min-height:40px;"></div>'
+    +'<div style="overflow-x:auto;"><table id="aql-tb" style="border-collapse:collapse;width:100%;min-width:320px;"></table></div>'
+    +'<div id="aql-note" style="font-size:12px;color:#5A6478;margin-top:10px;line-height:1.65;"></div></div>';
+  ov.addEventListener("click", function(e){ if(e.target===ov) ov.remove(); });
+  document.body.appendChild(ov);
+  var setv=function(id,v){ var e=document.getElementById(id); if(e && v) e.value=v; };
+  setv("aql-mode",pref.mode); setv("aql-lv",pref.lv||"II"); setv("aql-aql",pref.aql||"0.65");
+  ["aql-lot","aql-mode","aql-lv","aql-aql"].forEach(function(id){ var e=document.getElementById(id); if(e){ e.addEventListener("input",aqlRender_); e.addEventListener("change",aqlRender_); } });
+  aqlRender_();
+  try{ if(!("ontouchstart" in window)) document.getElementById("aql-lot").focus(); }catch(e){}
+}
+function aqlPrint_(){
+  var s=aqlState_(), p=document.getElementById("aql-panel"); if(!p) return;
+  var w=window.open("","_blank"); if(!w){ alert("팝업이 막혀 있습니다. 팝업 허용 후 다시 눌러 주세요."); return; }
+  var body='<h2 style="margin:0 0 6px;">📏 AQL 샘플링 조건표</h2><div style="font-size:12px;color:#555;margin-bottom:10px;">기준: '+(s.mode==="qp"?"사내 기준 QP-950 (합/불 0/1)":("KS Q ISO 2859-1 · 보통검사 · 검사수준 "+aqlEsc_(s.lv)+" · AQL "+aqlEsc_(s.aql)+"%"))+(s.lot?(' · 로트 '+s.lot.toLocaleString()+'개'):'')+' · 출력 '+new Date().toLocaleDateString()+'</div>'
+    +document.getElementById("aql-res").innerHTML+'<div style="height:10px"></div><table style="border-collapse:collapse;width:100%;">'+document.getElementById("aql-tb").innerHTML+'</table><div style="font-size:11px;margin-top:8px;line-height:1.6;">'+document.getElementById("aql-note").innerHTML+'</div>';
+  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>AQL 샘플링 조건표</title><style>body{font-family:"Malgun Gothic",sans-serif;padding:16px;color:#1F2A44;}.aql-kpi{flex:1 1 110px;border:1px solid #ccc;border-radius:8px;padding:6px 10px;}.aql-k,.aql-s{font-size:11px;color:#555;}.aql-v{font-size:20px;font-weight:800;}tr[style*="FFF7D6"]{background:#FFF7D6 !important;-webkit-print-color-adjust:exact;print-color-adjust:exact;}</style></head><body>'+body+'<script>setTimeout(function(){window.print();},300);<\/script></body></html>');
+  w.document.close();
+}
+
 // 현재 유형(t)의 부적합 행들을 알림으로 전송
 var __clientId=(function(){ try{ var k="ntl_client_id"; var v=sessionStorage.getItem(k); if(!v){ v="C"+Math.random().toString(36).slice(2,9); sessionStorage.setItem(k,v); } return v; }catch(e){ return "C"+Math.random().toString(36).slice(2,9); } })();
 function saveBroadcast_(t){
@@ -40626,6 +40724,7 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
   { rev:"10.25", date:"2026-12-16", items:[
+    ["검사 일보","📏 AQL 샘플링 조건표 추가 — 로트 수량을 넣으면 시료 수·합격(Ac)/불합격(Re) 개수 표시 · 기준: 사내 QP-950(1~150개, 합/불 0/1) 또는 KS Q ISO 2859-1(검사수준 I·II·III, AQL 0.010~6.5, 보통검사 1회) · 해당 행 강조 · 🖨 인쇄 · 상단 버튼과 ⚙ 더보기에서 열기"],
     ["검사","사용하지 않던 '검사 기준표'(과거 기록으로 추정한 기능·BOLT·측정 3항목, 탭 버튼 없음) 코드 삭제 — 받아야 할 검사는 검사이력조회 MASTER로 일원화 · 화면 변화 없음"]
   ]},
   { rev:"10.25", date:"2026-12-15", items:[
