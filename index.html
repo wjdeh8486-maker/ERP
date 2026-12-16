@@ -12586,46 +12586,6 @@ let incomingInspectionData = []; // 수입검사(외관) 검사결과
 let inhouseInspectionData = []; // 공정검사(사내외관) 검사결과 (수입검사 대기에서 추가 차감)
 let shipInspectionData = [];    // 출하검사 검사결과 (검수LIST 분출 계산용)
 
-/* ===== 도번별 검사 기준표 (검사 우선순위 1단계) =====
- * 과거 검사 기록에서 "이 도번이 실제로 받는 검사"를 뽑아낸다.
- *  - 기능  : 수입검사(기능) 시트에 'LEAK 검사일'이 하나라도 있으면 받는 것
- *  - 측정  : 공정검사(치수,BOLT,LED) 시트에 '검사일'이 하나라도 있으면 받는 것
- *  - BOLT  : 공정검사(치수,BOLT,LED) 시트에 '체결 검사일자'가 하나라도 있으면 받는 것
- * "한 번이라도 받았으면 받는 검사"로 등록. 반복 도번일수록 정확해진다.
- * 결과: { 도번: {기능:true/false, BOLT:.., 측정:.., count:{기능,BOLT,측정}} }
- */
-let __dwgInspSpec = null;   // 도번별 검사 기준표 (캐시)
-function getDwgField_(row){
-  return String(row["도 번"] || row["도번"] || "").trim();
-}
-function hasDate_(v){
-  const s = String(v == null ? "" : v).trim();
-  return s !== "" && s !== "-" && s.toLowerCase() !== "null";
-}
-function buildDwgInspSpec(){
-  const spec = {};
-  const ensure = function(dwg){
-    if(!spec[dwg]) spec[dwg] = { 기능:false, BOLT:false, 측정:false,
-                                 count:{기능:0, BOLT:0, 측정:0} };
-    return spec[dwg];
-  };
-  const qd = (typeof qualityRawData !== "undefined") ? qualityRawData : {};
-
-  // 기능: 수입검사(기능) — LEAK 검사일
-  (qd["수입검사(기능)"] || []).forEach(function(r){
-    const dwg = getDwgField_(r); if(!dwg) return;
-    if(hasDate_(r["LEAK 검사일"])){ const s = ensure(dwg); s.기능 = true; s.count.기능++; }
-  });
-  // 측정 + BOLT: 공정검사(치수,BOLT,LED) — 검사일 / 체결 검사일자
-  (qd["공정검사(치수,BOLT,LED)"] || []).forEach(function(r){
-    const dwg = getDwgField_(r); if(!dwg) return;
-    if(hasDate_(r["검사일"])){ const s = ensure(dwg); s.측정 = true; s.count.측정++; }
-    if(hasDate_(r["체결 검사일자"])){ const s = ensure(dwg); s.BOLT = true; s.count.BOLT++; }
-  });
-  __dwgInspSpec = spec;
-  return spec;
-}
-// 특정 도번이 받는 검사 목록(문자열 배열)을 돌려준다.
 
 /* [추가 2026-12-14] 연도 자동 계산 — 해가 바뀌면 손대지 않아도 따라감
    · 기본 불러오기 = 작년+올해 (12월엔 다음 해 탭이 있으면 그것도 미리) · [전체 불러오기] = 시트에 있는 모든 연도
@@ -29283,75 +29243,6 @@ function waitInspFilter(list, kwOverride){
   return list.filter(r => dwgs.has(String(r.partNo||"").trim().toLowerCase()));
 }
 
-// 검사 기준표 탭 렌더: 도번별로 과거에 받은 검사(기능·BOLT·측정)를 표로 보여준다.
-// 이팀장님이 "이 도번이 이 검사를 받는 게 맞다"를 눈으로 검증하는 1단계 화면.
-function renderDwgInspSpecTab(el){
-  const qd = (typeof qualityRawData !== "undefined") ? qualityRawData : {};
-  const hasData = (qd["수입검사(기능)"] && qd["수입검사(기능)"].length) ||
-                  (qd["공정검사(치수,BOLT,LED)"] && qd["공정검사(치수,BOLT,LED)"].length);
-  if(!hasData){
-    el.innerHTML = `<div class="table-wrap" style="padding:40px;text-align:center;color:#8A93A6;">🧭 검사 기준표<br><span style="font-size:13px;">검사종합 데이터를 불러오는 중입니다… 잠시만 기다려 주세요.</span></div>`;
-    try{ var __u=document.getElementById("quality-appsScriptUrl"); if(__u && !__u.value.trim() && typeof docmasterApiUrl==="function") __u.value=docmasterApiUrl(); }catch(e){}
-    if(!window.__dwgSpecLoading && typeof fetchQualityData==="function"){
-      window.__dwgSpecLoading=true;
-      Promise.resolve(fetchQualityData()).then(function(){ window.__dwgSpecLoading=false; try{ if(waitInspActiveTab==="검사기준표") renderDwgInspSpecTab(el); }catch(e){} }).catch(function(){ window.__dwgSpecLoading=false; try{ el.innerHTML='<div class="table-wrap" style="padding:40px;text-align:center;color:#C0392B;">검사종합 데이터를 불러오지 못했습니다. 네트워크를 확인하고 다시 시도해 주세요.</div>'; }catch(e){} });
-    }
-    return;
-  }
-  const spec = buildDwgInspSpec();
-  const dwgs = Object.keys(spec).sort();
-  const esc = t => String(t==null?"":t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
-  const chk = b => b ? '<span style="color:#1D9E75;font-weight:700;">●</span>' : '<span style="color:#D5DAE4;">○</span>';
-
-  el.innerHTML = `
-    <div class="table-wrap" style="padding:14px;">
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
-        <input id="dwgspec-search" type="text" placeholder="도번 검색 (예: M200-001)" style="flex:1;min-width:200px;padding:9px 12px;border:1px solid #D5DAE4;border-radius:7px;font-size:13.5px;">
-        <span style="font-size:12px;color:#6B7280;">과거 검사 기록에서 <b>한 번이라도 받은 검사</b>를 ● 로 표시합니다. (도번 ${dwgs.length}개)</span>
-      </div>
-      <div style="font-size:11.5px;color:#8A93A6;margin-bottom:8px;">
-        기능 = 수입검사(기능) · 측정 = 공정검사 치수 · BOLT = 공정검사 체결
-      </div>
-      <div style="overflow:auto;max-height:calc(100vh - 320px);border:1px solid #E5EAF1;border-radius:8px;">
-        <table style="width:100%;border-collapse:collapse;font-size:13px;">
-          <thead>
-            <tr style="background:#F6F8FB;position:sticky;top:0;">
-              <th style="padding:9px 12px;text-align:center;border-bottom:1px solid #E5EAF1;">도번</th>
-              <th style="padding:9px;text-align:center;border-bottom:1px solid #E5EAF1;width:80px;">기능</th>
-              <th style="padding:9px;text-align:center;border-bottom:1px solid #E5EAF1;width:80px;">BOLT</th>
-              <th style="padding:9px;text-align:center;border-bottom:1px solid #E5EAF1;width:80px;">측정</th>
-              <th style="padding:9px;text-align:center;border-bottom:1px solid #E5EAF1;width:110px;">받는 검사 수</th>
-            </tr>
-          </thead>
-          <tbody id="dwgspec-tbody">
-            ${dwgs.map(d=>{
-              const s = spec[d];
-              const cnt = (s.기능?1:0)+(s.BOLT?1:0)+(s.측정?1:0);
-              return `<tr data-dwg="${esc(d)}" style="border-bottom:1px solid #EEF1F5;">
-                <td style="padding:8px 12px;font-weight:600;">${esc(d)}</td>
-                <td style="padding:8px;text-align:center;">${chk(s.기능)}</td>
-                <td style="padding:8px;text-align:center;">${chk(s.BOLT)}</td>
-                <td style="padding:8px;text-align:center;">${chk(s.측정)}</td>
-                <td style="padding:8px;text-align:center;font-weight:700;color:${cnt===3?'#C0392B':cnt===2?'#B8860B':'#6B7280'};">${cnt}개</td>
-              </tr>`;
-            }).join("")}
-          </tbody>
-        </table>
-      </div>
-    </div>`;
-
-  // 도번 검색 필터
-  const search = document.getElementById("dwgspec-search");
-  if(search){
-    search.addEventListener("input", function(){
-      const kw = search.value.trim().toLowerCase();
-      document.querySelectorAll("#dwgspec-tbody tr").forEach(function(tr){
-        const d = (tr.getAttribute("data-dwg")||"").toLowerCase();
-        tr.style.display = (!kw || d.includes(kw)) ? "" : "none";
-      });
-    });
-  }
-}
 
 var __waitOverride = {};   // "탭키|도번" → 실수량 보정값(공유 저장)
 function waitOvSave_(){ try{ if(typeof idbSet==="function") idbSet("waitOverride", __waitOverride); }catch(e){} try{ if(typeof qShareSave_==="function") qShareSave_("waitOverride", __waitOverride); }catch(e){} }
@@ -29359,8 +29250,6 @@ function renderWaitInspTab(){
   const el = document.getElementById("waitinsp-content");
   if(!el) return;
   const key = waitInspActiveTab;
-  // 검사 기준표 탭: 도번별로 '받는 검사(기능·BOLT·측정)'를 과거 기록에서 뽑아 보여준다.
-  if(key === "검사기준표"){ renderDwgInspSpecTab(el); return; }
   const isIncoming = (key === "수입검사대기");
   if(isIncoming){
     if(!processData || !processData.length){
@@ -40736,6 +40625,9 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
    수정할 때마다 맨 위에 한 줄(또는 새 REV) 추가 + QMS_BUILD·배지 번호 올림.
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
+  { rev:"10.25", date:"2026-12-16", items:[
+    ["검사","사용하지 않던 '검사 기준표'(과거 기록으로 추정한 기능·BOLT·측정 3항목, 탭 버튼 없음) 코드 삭제 — 받아야 할 검사는 검사이력조회 MASTER로 일원화 · 화면 변화 없음"]
+  ]},
   { rev:"10.25", date:"2026-12-15", items:[
     ["검사","TC HOLE 검사 추가(사전 예방 · 검사종합 미반영) — 검사 MASTER 수정 창에서 도번별 TC HOLE 필수 지정(공유 저장 tcHole) · 수입 검사 일보에 TC HOLE 체크 칸 · 검사이력조회 MASTER·S/N 표에 TC HOLE 칸(미체크 S/N 불합격)"],
     ["검사","TAP 미체크 경고 — 같은 도번+S/N이 예전 수입 일보(시트 보관분 포함)에서 TAP 체크됐으면 완료로 봄 · [전체] 불러오기 여부에 따라 경고가 달라지던 문제 수정"],
