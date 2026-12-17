@@ -6719,7 +6719,7 @@ function mainCustRow_(r){
   const shipped = String(r.shipped||"").trim();
   const notIn = shipped === "납품완료" ? 0 : (Number(r.qty)||0);
   const __cd = (typeof cleanDatesFor_==="function") ? cleanDatesFor_(r.orderNo) : [];   // [추가] 코미코 세정LIST에 있으면 세정 납품일
-  const proc = __cd.length ? ("세정납품 "+__cd.join(", ")) : (getCurrentProcessDisp_(r.orderNo)||"");
+  const proc = __cd.length ? ("세정납품 "+__cd.join(", ")) : (getCurrentProcessDisp0_(r.orderNo)||"");   // [수정 2026-12-17] 고객 송부 파일엔 사내 납품 조건 문구 안 넣음
   const st = computeProductStatus(r), note = (st === "출고") ? mainCustOutDate_(r) : "";   // 출고품: 특이사항에 출고일자
   return [ st, proc, r.orderNo||"", r.purchaser||"", r.vendor||"", r.prNo||"", (r.prpo==null?"":String(r.prpo)), r.partNo||"", r.oldDrawingNo||"", r.matSpec||"",
            r.partName||"", "(주)엔티엘", r.orderDate||"", Number(r.qty)||0, r.dueDate||"", notIn, "", "", note, mainCustLateDays_(r) ];   // 코미코인계·최종납기 = 수기 기재용 빈칸 · 특이사항 = 출고품이면 출고일자, 아니면 빈칸
@@ -7094,7 +7094,7 @@ else if(stockQty>0){
 }
     return { orderNo:orderNo, project:project, vendorName:String(m.vendorName||""), name:name, qty:qty, done:done, lack:lack, sn:(function(){ var L=insplistSnLabel_(orderNo, iv, shipRows, sns), U=(__inspUsedOrders[orderNo]===true && __inspUsedSn[orderNo])||[]; U.forEach(function(x){ var xd=String(x).replace(/\D/g,""); if(xd && !L.some(function(y){ return String(y).replace(/\D/g,"").slice(-xd.length)===xd; })) L.push(x); }); return L.join(", "); })(),
              status:m.status||"", oldDraw:m.oldDrawingNo||"", due:m.dueDate||"", loc:(locMap[partNo]||""),
-             partNo:partNo, stockQty:stockQty, lastLoc:lastLoc, used:used, note:note, dvNote:((typeof dvNoteText_==="function")?dvNoteText_(orderNo):""),   /* [추가] 전용 표시 */
+             partNo:partNo, stockQty:stockQty, lastLoc:lastLoc, used:used, note:note, dvNote:((typeof dvNoteText_==="function")?dvNoteText_(orderNo):""), dlvNote:((typeof dlvText_==="function")?dlvText_(orderNo):""), dlvC:((typeof dlvForOrder_==="function")?dlvForOrder_(orderNo):null),   /* [추가] 전용 표시 */
              overDays:(__od?(function(){ var b=__odBase(m); return b?insplistOverDays_(b.d, __odToday):0; })():0), odSrc:(__od?(function(){ var b=__odBase(m); return b?b:null; })():null) };
   }).filter(function(r){
     if(__od) return r.lack>0 && r.note!=="선출고" && !!String(r.oldDraw||"").trim();   // 납기지연 모드: 미완료만 (선출고 처리분 제외) · [추가] 기존도번 없는 줄 제외
@@ -7376,6 +7376,7 @@ else if(r.note==="재고사용"){
 else if(r.note && r.note.charAt(0)==="X"){ noteHtml='<span style="color:#B0662A;font-weight:700;" title="위치 미지정 · 재고 보유중">'+qcEsc(r.note)+'</span>'; }
       else if(r.note){ noteHtml='<span style="color:#0B5CAB;font-weight:600;">📍'+qcEsc(r.note)+'</span>'; }
       if(r.dvNote) noteHtml=(noteHtml?noteHtml+'<br>':'')+r.dvNote.split(" / ").map(function(x){ return '<span title="전용(돌려 출하) — 관리번호별 요약 › 전용 내역" style="color:'+(x.charAt(0)==="↪"?"#B42318":"#175CD3")+';font-weight:800;white-space:nowrap;">'+qcEsc(x)+'</span>'; }).join('<br>');   // [추가] 전용 표시
+      if(r.dlvC && typeof dlvChip_==="function") noteHtml=(noteHtml?noteHtml+'<br>':'')+dlvChip_(r.dlvC, true);   // [추가 2026-12-17] 납품 조건
       return '<tr>'
         +'<td style="'+td+'text-align:center;"><input type="checkbox" class="insplist-chk" data-order="'+qcEsc(r.orderNo)+'" data-part="'+qcEsc(r.partNo)+'" data-draw="'+qcEsc(r.oldDraw)+'" style="width:15px;height:15px;cursor:pointer;"></td>'
         +'<td style="'+td+'text-align:center;font-weight:700;">'+qcEsc(r.orderNo)+'</td>'
@@ -11152,7 +11153,9 @@ function dispatchPrintLabelsForRows_(rows){
       +row("납품일자", r.due)
       +'<tr><th>도면번호</th><td class="dr"><table class="drt"><colgroup><col class="c1"><col class="c2"><col class="c3"></colgroup><tr><td class="dv">'+qcEsc(r.oldDraw||"")+'</td><td class="qb">수 량</td><td class="qv">'+(labelIsClean_(r)?'<span class="cq">'+(Number(r.qty)||0)+'</span>':(Number(r.qty)||0))+'</td></tr></table></td></tr>'
       +'</table>'
-      +'<div class="ftr">㈜ 엔티엘</div>'
+      +(function(){ var c=(typeof dlvForOrder_==="function")?dlvForOrder_(r.orderNo):null;   // [추가 2026-12-17] 납품 조건 — 해체 납품은 주황 바탕 아랫줄
+          var t=(c?((c.hit?"★ ":"")+dlvPhrase_(c.mode, true)):""), sm=(t.length>12)?"font-size:6.4pt;white-space:nowrap;overflow:hidden;":"";
+          return c?('<div class="ftr" style="'+(c.hit?'background:#C2410C;':'')+sm+'">'+qcEsc(t+" · ㈜ 엔티엘")+'</div>'):'<div class="ftr">㈜ 엔티엘</div>'; })()
       +'</div>';
   }).join("");
   var win=qmsPrintWin_(); if(!win) return;
@@ -12053,7 +12056,7 @@ function insplistPrint_(){
       +'<td>'+qcEsc(r.orderNo)+'</td><td>'+qcEsc(r.project)+'</td><td>'+qcEsc(r.vendorName||"")+'</td>'
       +'<td>'+qcEsc(r.oldDraw)+'</td><td>'+qcEsc(r.name)+'</td><td>'+r.qty+'</td>'
       +'<td>'+r.done+'</td><td style="color:'+lc+';font-weight:800;">'+r.lack+'</td>'
-      +'<td>'+qcEsc(r.sn)+'</td><td>'+qcEsc(r.due)+'</td><td>'+qcEsc([r.note||"", r.dvNote||""].filter(Boolean).join(" / "))+'</td></tr>';
+      +'<td>'+qcEsc(r.sn)+'</td><td>'+qcEsc(r.due)+'</td><td>'+qcEsc([r.note||"", r.dvNote||"", r.dlvNote||""].filter(Boolean).join(" / "))+'</td></tr>';
   }).join("");
   var win=qmsPrintWin_(); if(!win) return;
   win.document.write('<html><head><title>검수LIST</title><meta charset="utf-8">'
@@ -12115,7 +12118,7 @@ function insplistExcel_(){
   if(!rows.length){ alert("다운로드할 항목이 없습니다."); return; }
   var onlyLack=qlistState_("insplist")==="lack", onlyDone=qlistState_("insplist")==="done";
   var aoa=[["ORDER NO.","PROJECT NO.","외주발주(납품처)","기존도번","품명","수량","완료","부족","S/N","최종납기","비고"]];
-  rows.forEach(function(r){ aoa.push([r.orderNo, r.project, r.vendorName||"", r.oldDraw, r.name, r.qty, r.done, r.lack, r.sn, r.due, [r.note||"", r.dvNote||""].filter(Boolean).join(" / ")]); });
+  rows.forEach(function(r){ aoa.push([r.orderNo, r.project, r.vendorName||"", r.oldDraw, r.name, r.qty, r.done, r.lack, r.sn, r.due, [r.note||"", r.dvNote||"", r.dlvNote||""].filter(Boolean).join(" / ")]); });
   var ws=XLSX.utils.aoa_to_sheet(aoa);
   ws["!cols"]=[{wch:11},{wch:16},{wch:18},{wch:14},{wch:30},{wch:5},{wch:5},{wch:5},{wch:26},{wch:12},{wch:16}];
   ws["!margins"]={left:0.3,right:0.3,top:0.4,bottom:0.4,header:0.2,footer:0.2};
@@ -12979,7 +12982,75 @@ function getCurrentProcess(orderNo){
 }
 // [추가] 화면·인쇄·엑셀 표시용 현재진행공정: 코미코 세정LIST에 있는 ORDER는 "세정납품 YYYY-MM-DD" (계산용 getCurrentProcess는 그대로)
 //   세정LIST는 처음 쓰일 때 한 번 불러오고, 다 불러오면 MAIN 목록을 다시 그림
-function getCurrentProcessDisp_(orderNo){
+/* ==================== [추가 2026-12-17] 🔧 납품 조건 (해체 / 조립) ====================
+   도번 + PROJECT NO.(MAIN '업체/PROJECT' 칸)에 든 문구로 납품 방식을 구분 — 예) G199-701-10A: PJC-PO 주문은 해체 상태 납품, 나머지는 조립 납품
+   · 규칙은 ✏️ 검사 MASTER 수정 창에서 도번별로 지정 (모든 PC 공유: qShare "dlvRule")
+   · 표시: MAIN·지연 목록 현재진행공정 / 검수LIST 비고 / 출하검사 「📋 출고 대상」 태그 / 출하검사 일보 출고No 칸·입력 시 알림 / 출고 라벨 아랫줄 */
+var DLV_DEF={ "G199-701-10A":{ pj:"PJC-PO", hit:"해체", other:"조립", by:"기본값", at:"2026-12-17T00:00:00.000Z" } };
+var __dlv=null, __dlvShared=false, __dlvIdx={ n:-1, t:0, m:{} };
+function dlvKey_(d){ return (typeof insNormDraw_==="function")?insNormDraw_(d):String(d||"").trim().toUpperCase().replace(/\s+/g,""); }
+function dlvMerge_(v, skip){ if(!v || typeof v!=="object") return false; var ch=false;
+  Object.keys(v).forEach(function(k){ if(k===skip || !v[k]) return; var a=__dlv[k]; if(!a || String(v[k].at||"")>String(a.at||"")){ __dlv[k]=v[k]; ch=true; } }); return ch; }
+function dlvStore_(){
+  if(!__dlv){ __dlv={}; Object.keys(DLV_DEF).forEach(function(k){ __dlv[dlvKey_(k)]=DLV_DEF[k]; });
+    try{ if(typeof idbGet==="function") idbGet("dlvRule").then(function(v){ if(dlvMerge_(v)) dlvRefresh_(); }).catch(function(){}); }catch(_){} }
+  if(!__dlvShared && typeof qShareLoad_==="function" && typeof qShareUrl_==="function" && qShareUrl_()){ __dlvShared=true;
+    try{ qShareLoad_("dlvRule", function(v){ if(dlvMerge_(v)){ try{ if(typeof idbSet==="function") idbSet("dlvRule", __dlv); }catch(_){} dlvRefresh_(); } }); }catch(_){} }
+  return __dlv; }
+function dlvRefresh_(){ __dlvIdx.n=-1;
+  try{ if(typeof mainListRevealed!=="undefined" && mainListRevealed && typeof mainApplySearch==="function") mainApplySearch(); }catch(_){}
+  try{ if(typeof insSafeRender_==="function") insSafeRender_(); }catch(_){} }
+function dlvRuleOf_(draw){ var o=dlvStore_()[dlvKey_(draw)]; return (o && !o.off && String(o.pj||"").trim())?o:null; }
+function dlvSet_(draw, rule, note){
+  var k=dlvKey_(draw); if(!k) return; dlvStore_();
+  var mine=rule?{ pj:String(rule.pj||"").trim(), hit:String(rule.hit||"해체").trim(), other:String(rule.other==null?"조립":rule.other).trim() }:{ off:true };
+  mine.note=String(note||""); mine.by=(typeof sdWho_==="function")?sdWho_():""; mine.at=new Date().toISOString();
+  var save=function(){ __dlv[k]=mine; try{ if(typeof idbSet==="function") idbSet("dlvRule", __dlv); }catch(_){} try{ if(typeof qShareSave_==="function") qShareSave_("dlvRule", __dlv); }catch(_){} dlvRefresh_(); };
+  try{ if(typeof qShareLoad_==="function" && qShareUrl_()){ qShareLoad_("dlvRule", function(v){ dlvMerge_(v, k); save(); }); return; } }catch(_){}
+  save(); }
+// ORDER NO. → { mode:"해체"|"조립", hit:true/false, pj, draw, rule } (규칙 없는 도번이면 null)
+function dlvForOrder_(no){
+  var key=String(no||"").trim().toUpperCase(); if(!key) return null;
+  var st=dlvStore_(); if(!Object.keys(st).some(function(k){ return st[k] && !st[k].off; })) return null;
+  var md=(typeof mainData!=="undefined" && mainData)||[];
+  if(__dlvIdx.n!==md.length || Date.now()-__dlvIdx.t>30000){ var m={}; md.forEach(function(r){ var o=String(r.orderNo||"").trim().toUpperCase(); if(o && !m[o]) m[o]=r; }); __dlvIdx={ n:md.length, t:Date.now(), m:m }; }
+  var r=__dlvIdx.m[key]; if(!r) return null;
+  var draw=String(r.oldDrawingNo||"").trim(), rule=dlvRuleOf_(draw); if(!rule){ draw=String(r.partNo||"").trim(); rule=dlvRuleOf_(draw); } if(!rule) return null;
+  var pj=String(r.vendor||r.projectNo||"").trim(), P=pj.toUpperCase().replace(/\s+/g,"");
+  var hit=String(rule.pj).split(/[,\/]+/).map(function(x){ return x.trim().toUpperCase().replace(/\s+/g,""); }).filter(Boolean).some(function(x){ return P.indexOf(x)>=0; });
+  var mode=String((hit?rule.hit:rule.other)||"").trim(); if(!mode) return null;   // 그 외 칸을 비우면 표시 안 함
+  return { mode:mode, hit:hit, pj:pj, draw:draw, rule:rule }; }
+// [수정 2026-12-17] 납품 방식은 직접 입력 가능 — 해체·조립·분해·포장 분리는 "~ 납품 / ~ 상태 납품", 그 밖의 문구(예: 보호캡 장착)는 그대로
+function dlvPhrase_(m, st){ m=String(m||"").trim(); if(!m) return ""; if(/^(해체|조립|분해|포장\s*분리)$/.test(m)) return m+(st?" 상태 납품":" 납품"); return m; }
+function dlvText_(no){ var c=dlvForOrder_(no); return c?("🔧 "+dlvPhrase_(c.mode)):""; }
+function dlvChip_(c, small){ if(!c) return ""; var E=(typeof qmsEsc_==="function")?qmsEsc_:function(x){ return String(x==null?"":x); };
+  return '<span class="dlv-chip" title="'+E("납품 조건: "+c.draw+" — PROJECT에 '"+c.rule.pj+"' 있으면 "+c.rule.hit+", 그 외 "+c.rule.other+" 납품 (✏️ 검사 MASTER 수정 창에서 변경)"+(c.pj?"\n이 주문 PROJECT: "+c.pj:""))+'" style="display:inline-block;white-space:nowrap;font-size:'+(small?11:12)+'px;font-weight:800;border-radius:5px;padding:0 6px;'+(c.hit?'color:#9A3412;background:#FFEDD5;border:1px solid #FDBA74;':'color:#344054;background:#F2F4F7;border:1px solid #D0D5DD;')+'">🔧 '+E(dlvPhrase_(c.mode))+'</span>'; }
+// 현재진행공정 문구 뒤에 붙임 (MAIN·지연·인쇄·엑셀 공통)
+function dlvProcAdd_(no, p){ try{ var t=dlvText_(no); if(!t) return p; return p ? (p+" · "+t) : t; }catch(_){ return p; } }
+// 출고No 문자열 → 해당 주문들의 납품 조건 배지 (출하검사 일보 칸 아래)
+function dlvOutList_(outNo){ var orders=(typeof insplistExpandOutNo_==="function")?insplistExpandOutNo_(outNo):String(outNo||"").split(/[,\/\s]+/);
+  var out=[]; (orders||[]).forEach(function(o){ o=String(o||"").trim(); if(!o) return; var c=dlvForOrder_(o); if(c) out.push({ no:o, c:c }); }); return out; }
+function dlvOutBadge_(outNo){ var L=dlvOutList_(outNo); if(!L.length) return ""; var E=(typeof qmsEsc_==="function")?qmsEsc_:function(x){ return String(x==null?"":x); };
+  var hit=L.filter(function(x){ return x.c.hit; });
+  if(hit.length) return '<div class="dlv-out" style="margin-top:2px;font-size:11.5px;font-weight:800;color:#fff;background:#C2410C;border-radius:4px;padding:2px 6px;white-space:normal;line-height:1.35;" title="'+E(hit.map(function(x){ return x.no+" · "+x.c.pj; }).join("\n"))+'">🔧 '+E(dlvPhrase_(hit[0].c.mode, true))+' — '+E(hit.map(function(x){ return x.no; }).join(", "))+'</div>';
+  return '<div class="dlv-out" style="margin-top:2px;font-size:11px;font-weight:700;color:#344054;background:#F2F4F7;border-radius:4px;padding:1px 6px;">🔧 '+E(dlvPhrase_(L[0].c.mode, true))+'</div>'; }
+// 출고No 입력 순간 알림 (해체 등 '해당' 주문일 때만)
+function dlvOutAlert_(outNo){ var hit=dlvOutList_(outNo).filter(function(x){ return x.c.hit; }); if(!hit.length) return;
+  var c=hit[0].c, msg="🔧 "+dlvPhrase_(c.mode, true)+"\n\n"+hit.map(function(x){ return x.no+"  ("+x.c.pj+") · "+x.c.draw; }).join("\n")
+    +"\n\n이 주문은 「"+dlvPhrase_(c.mode, true)+"」입니다."+(String(c.rule.other||"").trim()?(" (같은 도번의 다른 주문은 「"+dlvPhrase_(c.rule.other, true)+"」)"):"");
+  try{ if(typeof insTapAlertPopup_==="function"){ insTapAlertPopup_(msg); return; } }catch(_){}
+  alert(msg); }
+(function(){ try{ document.addEventListener("change", function(e){ try{ var t=e.target; if(!t) return;
+    var isOut=(t.id==="insf-outNo") || (t.getAttribute && t.getAttribute("data-key")==="outNo" && t.closest && t.closest("#insrep-content"));
+    if(!isOut || (typeof insType!=="undefined" && insType!=="shipping")) return; var v=String(t.value||"").trim(); if(v) setTimeout(function(){ dlvOutAlert_(v); }, 120); }catch(_){} }); }catch(_){} })();
+// ✏️ 검사 MASTER 수정 창 — 납품 조건 행
+function dlvMasterRowHtml_(partNo){ var E=(typeof qmsEsc_==="function")?qmsEsc_:function(x){ return String(x==null?"":x); }, r=dlvRuleOf_(partNo)||{}, dl='<datalist id="dlv-opts">'+["해체","조립","분해","포장 분리","별도 포장","보호캡 장착"].map(function(x){ return '<option value="'+x+'">'; }).join("")+'</datalist>';
+  var I='height:32px;border:1px solid #FDBA74;border-radius:8px;padding:0 6px;';
+  return '<tr style="background:#FFF7ED;"><td style="padding:7px;border-bottom:1px solid #F2F4F7;font-weight:700;color:#9A3412;">납품 조건<div style="font-size:11px;font-weight:600;color:#B54708;">PROJECT별 해체·조립</div></td>'
+    +'<td colspan="2" style="padding:7px;border-bottom:1px solid #F2F4F7;font-size:12.5px;line-height:2;">PROJECT에 <input data-dlv="pj" value="'+E(r.pj||"")+'" placeholder="예: PJC-PO (비우면 해제)" style="'+I+'width:150px;"> 있으면 <input data-dlv="hit" list="dlv-opts" value="'+E(r.pj?(r.hit||""):"해체")+'" placeholder="고르거나 입력" style="'+I+'width:120px;">, 그 외 <input data-dlv="other" list="dlv-opts" value="'+E(r.pj?(r.other||""):"조립")+'" placeholder="비우면 표시 안 함" style="'+I+'width:120px;">'+dl
+      +'<div style="font-size:11px;color:#B54708;line-height:1.5;">해체·조립·분해·포장 분리는 「~ 상태 납품」으로, 그 밖의 문구(예: 보호캡 장착)는 그대로 표시 · 출고 라벨은 약 10자까지</div></td></tr>'; }
+function getCurrentProcessDisp_(orderNo){ return dlvProcAdd_(orderNo, getCurrentProcessDisp0_(orderNo)); }   // [추가 2026-12-17] 납품 조건(해체/조립) 문구
+function getCurrentProcessDisp0_(orderNo){
   try{
     if(typeof __cleanLoad!=="undefined" && __cleanLoad.state===0 && typeof cleanEnsureLoaded_==="function"){
       cleanEnsureLoaded_(function(){ try{ if(Object.keys(__cleanData.map||{}).length && typeof mainListRevealed!=="undefined" && mainListRevealed && typeof mainApplySearch==="function") mainApplySearch(); }catch(_){} }); }
@@ -12994,7 +13065,8 @@ function dvNoteText_(no){ try{ if(typeof __dv==="undefined" || !__dv.list || !__
     if(String(r.fromNo||"").trim().toUpperCase()===k){ var t=String(r.toNo||"").trim()||String(r.to||"").trim(); if(!(t in ti)){ ti[t]=0; to.push(t); } ti[t]+=q; } });
   var a=[]; if(fo.length) a.push("↩ "+fo.map(function(f){ return f+" 제품 "+fi[f]+"개"; }).join(", ")); if(to.length) a.push("↪ "+to.map(function(t){ return t+"로 "+ti[t]+"개 전용"; }).join(", ")); return a.join(" / "); }catch(_){ return ""; } }
 // [추가] MAIN 표 현재진행공정 칸: 전용 받은 표시(↩ 26-621 제품 2개)는 파란 굵은 글씨로, 원래 공정은 아랫줄에
-function dvProcCell_(no){ var p=getCurrentProcessDisp_(no)||"", E=(typeof qmsEsc_==="function")?qmsEsc_:function(x){ return String(x==null?"":x); };
+function dvProcCell_(no){ var __dl=(typeof dlvForOrder_==="function")?dlvForOrder_(no):null; return dvProcCell0_(no, __dl)+(__dl?('<br>'+dlvChip_(__dl, true)):''); }   // [추가 2026-12-17] 납품 조건 배지
+function dvProcCell0_(no, __dl){ var p=getCurrentProcessDisp_(no)||""; if(__dl) p=p.replace(/\s*·?\s*🔧[^·]*$/,""); var E=(typeof qmsEsc_==="function")?qmsEsc_:function(x){ return String(x==null?"":x); };
   var m=/^(↩[^·]*)(?:·\s*([\s\S]*))?$/.exec(p); if(!m) return E(p)+procDateTag_(no, p);
   return '<span title="다른 관리번호 제품을 받아 출하 (전용) — 관리번호별 요약 › 전용 내역에서 확인" style="color:#175CD3;font-weight:800;white-space:nowrap;">'+E(m[1].trim())+'</span>'+(m[2]?'<br>'+E(m[2]):'')+procDateTag_(no, p); }
 /* [추가] MAIN 현재진행공정 옆 날짜: 할당 = MES 마지막공정처리시간 (올해면 MM/DD, 지난해면 YY/MM/DD) — 세정납품 표시는 날짜가 이미 있어 생략 */
@@ -29882,6 +29954,7 @@ function qcMasterEdit_(partNo, master){
     +(function(){ var on=(typeof tcHoleNeed_==="function") && tcHoleNeed_(partNo), inf=on?tcHoleInfo_(partNo):null;
         return '<tr style="background:#FFF7ED;"><td style="padding:7px;border-bottom:1px solid #F2F4F7;font-weight:700;color:#9A3412;">TC HOLE<div style="font-size:11px;font-weight:600;color:#B54708;">사전 예방 · 검사종합 미반영</div></td><td style="padding:7px;border-bottom:1px solid #F2F4F7;text-align:center;">'+(on?'<span style="color:#C2410C;font-weight:800;">● 필수</span>'+(inf&&inf.day?'<div style="font-size:11px;color:#98A2B3;">'+E(inf.day)+' 지정</div>':''):'<span style="color:#98A2B3;">○ 없음</span>')+'</td>'
           +'<td style="padding:7px;border-bottom:1px solid #F2F4F7;text-align:center;"><select data-tc="1" style="height:32px;border:1px solid #FDBA74;border-radius:8px;padding:0 6px;"><option value=""'+(on?'':' selected')+'>없음</option><option value="Y"'+(on?' selected':'')+'>필수(Y)</option></select></td></tr>'; })()
+    +((typeof dlvMasterRowHtml_==="function")?dlvMasterRowHtml_(partNo):'')   // [추가 2026-12-17] 납품 조건
     +'</tbody></table>'
     +'<div style="font-size:11.5px;color:#9A3412;margin-top:6px;">TC HOLE 필수 = 수입 검사 일보에서 <b>TC HOLE</b> 체크가 된 S/N만 출하 가능 (출하검사 일보 빨간 행·출고 라벨 인쇄 차단·출하판정 출하불가)</div>'
     +'<label style="display:block;margin-top:10px;font-weight:700;font-size:12.5px;">수정 사유 (필수)<textarea id="qcm-note" rows="2" style="width:100%;box-sizing:border-box;margin-top:4px;border:1px solid #D0D5DD;border-radius:8px;padding:8px;font:inherit;font-size:13px;" placeholder="예: 도면 Rev.C부터 LEAK 검사 삭제 (고객 승인 09/30) / 신규 도번 — 도면상 BOLT·FLOW 필수">'+E(ov?ov.note:"")+'</textarea></label>'
@@ -29898,6 +29971,12 @@ function qcMasterEdit_(partNo, master){
     if(q==="reset"){ d.querySelectorAll("select[data-k]").forEach(function(s){ s.value=""; }); return; }
     if(q==="save"){ var v={}; d.querySelectorAll("select[data-k]").forEach(function(s){ v[s.getAttribute("data-k")]=s.value; }); var note=String(d.querySelector("#qcm-note").value||"").trim();
       if(!note){ alert("수정 사유를 적어 주세요."); return; }
+      try{ var __dp=d.querySelector('[data-dlv="pj"]'); if(__dp && typeof dlvSet_==="function"){   // [추가 2026-12-17] 납품 조건 (이 앱 공유 저장)
+          var __nr={ pj:String(__dp.value||"").trim(), hit:String(d.querySelector('[data-dlv="hit"]').value||"").trim()||"해체", other:String(d.querySelector('[data-dlv="other"]').value||"").trim() }, __cr=dlvRuleOf_(partNo);
+          var __ns=__nr.pj?[__nr.pj,__nr.hit,__nr.other].join("|"):"", __cs=__cr?[__cr.pj,__cr.hit,__cr.other].join("|"):"";
+          if(__ns!==__cs){ dlvSet_(partNo, __nr.pj?__nr:null, note);
+            var __sv=Object.keys(v).some(function(k){ return String(v[k]||"").toUpperCase()!==String(vals[k]||"").toUpperCase(); }), __ts=d.querySelector("select[data-tc]"), __tw=(typeof tcHoleNeed_==="function") && tcHoleNeed_(partNo);
+            if(!__sv && !(__ts && (__ts.value==="Y")!==__tw)){ d.remove(); try{ if(typeof showToast==="function") showToast("🔧 납품 조건 "+(__nr.pj?("저장 — PROJECT '"+__nr.pj+"' → "+__nr.hit+" / 그 외 "+(__nr.other||"(표시 안 함)")):"해제")+" · "+partNo); }catch(_){} return; } } } }catch(_){}
       try{ var __tcs=d.querySelector("select[data-tc]"), __tcOn=!!(__tcs && __tcs.value==="Y"), __tcWas=(typeof tcHoleNeed_==="function") && tcHoleNeed_(partNo);   // [추가 2026-12-15] TC HOLE은 이 앱 공유 저장
         var __srvCh=Object.keys(v).some(function(k){ return String(v[k]||"").toUpperCase()!==String(vals[k]||"").toUpperCase(); });
         if(__tcs && __tcOn!==__tcWas){ tcHoleSet_(partNo, __tcOn, note);
@@ -33493,7 +33572,7 @@ function insRender(){
             +'<input type="'+typ+'" data-ri="'+ri+'" data-key="'+c.key+'" value="'+insEsc(v)+'"'+extraAttr+' style="flex:1;min-width:0;border:none;'+bgStyle+'font-size:12px;" placeholder="예: 261-13,263-13">'
             +(__urg.length?('<span class="ins-urg" data-ri="'+ri+'" title="이 도번에 미납·검수·분출 LIST 건이 있는데 출고No가 비어 있음 — 눌러서 그 건만 보기" style="cursor:pointer;white-space:nowrap;font-size:11px;font-weight:800;color:#fff;background:#D92D20;border-radius:5px;padding:2px 5px;flex:0 0 auto;user-select:none;">⚠ '+__urg.length+'건</span>'):'')
             +(v?('<span class="ins-outno-label" data-ri="'+ri+'" title="이 출고NO(들)로 분출LIST에서 관리번호를 찾아 라벨(70×40mm) 인쇄" style="cursor:pointer;font-size:13px;color:#8A1F1F;padding:0 2px;user-select:none;flex:0 0 auto;">🏷️</span>'):'')
-            +'</div>';
+            +'</div>'+((v && insType==="shipping" && typeof dlvOutBadge_==="function")?dlvOutBadge_(v):'');   // [추가 2026-12-17] 해체 상태 납품 문구
         } else {
           cell='<input type="'+typ+'" data-ri="'+ri+'" data-key="'+c.key+'" value="'+insEsc(v)+'"'+extraAttr+' style="width:100%;border:none;'+bgStyle+'font-size:12px;'+(c.kind==="num"?"text-align:center;":"")+'">';
         }
@@ -35760,6 +35839,7 @@ function insGuideRows_(draw, ri){
       if(typeof __inspUsedOrders!=="undefined" && __inspUsedOrders && __inspUsedOrders[__no0]===true){ var __uq=(__inspUsedQty && __inspUsedQty[__no0]>0)?__inspUsedQty[__no0]:q; shp=Math.min(q, shp+__uq); if(q-shp<=0) return; } }catch(_){}
     var no=String(r.orderNo||"").trim(), pj=String(r.vendor||"").trim(), pk=dispatchProjBase_(pj), due=String(r.dueDate||"").slice(0,10), sd=sdI[no], isI=!!(pk && insp[pk]);
     var o={ no:no, pj:pj, qty:q, rest:q-shp, due:due, st:st||"생산", cust:r.customer||"", sd:(sd&&sd.open)||"", sdLast:(sd&&sd.last)||"", insp:isI, inspDay:isI?(inspDay[pk]||""):"", disp:!!disp[no], tags:[] };
+    try{ var __dl=(typeof dlvForOrder_==="function")?dlvForOrder_(no):null; if(__dl) o.tags.unshift(["🔧 "+dlvPhrase_(__dl.mode), __dl.hit?"#9A3412":"#344054", __dl.hit?"#FFEDD5":"#F2F4F7"]); }catch(_){}   // [추가 2026-12-17] 납품 조건
     if(isI && due && due<t) o.tags.push(["검수 납기지연","#B42318","#FEF3F2"]);
     else if(isI) o.tags.push(["검수"+(o.inspDay?" "+o.inspDay.slice(5):""),"#6941C6","#F4F3FF"]);
     if(o.sd) o.tags.push(["특별납기 "+o.sd.slice(5),"#B54708","#FFFAEB"]);
@@ -40952,6 +41032,8 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
   { rev:"10.25", date:"2026-12-17", items:[
+    ["납품 조건","납품 방식 칸을 고르기+직접 입력으로 변경 (해체·조립·분해·포장 분리·별도 포장·보호캡 장착 등) — 해체·조립 등은 「~ 상태 납품」, 그 밖의 문구는 그대로 표시 · 그 외 칸을 비우면 다른 주문엔 표시 안 함 · 라벨은 길면 글자 작게"],
+    ["납품 조건","🔧 해체/조립 납품 구분 — 도번별로 'PROJECT에 [문구] 있으면 해체, 그 외 조립' 지정(✏️ 검사 MASTER 수정 창, 모든 PC 공유) · 기본: G199-701-10A PJC-PO → 해체 · 표시: MAIN·지연 목록 현재진행공정, 검수LIST 비고, 출하검사 📋 출고 대상 태그, 출하검사 일보 출고No 입력 시 알림·칸 아래 '해체 상태 납품', 출고 라벨 아랫줄(해체는 주황)"],
     ["검사 일보 NCR","NCR 간단 화면 — ① 무엇이 ② 언제·어디서(발생처·업체) ③ 처리(선별·재작업·폐기·반품·특채, 수량·완료일·내용) ④ 전달(대상·날짜·내용)만 쓰면 완료 · 한 줄 설명 ⚡ 채우기(처리·외주·업체·전달 자동 선택) · 원인·대책(CAR)은 A등급·같은 불량 1년 내 3회 이상일 때만 표시(사내 시정조치/업체 SCAR/불필요 사유) · 예전 항목은 [자세히(예전 화면)]에 그대로 · 고객부적합 NCR은 그대로"],
     ["검사 일보","조치완료일이 다시 비어 '이월'로 되살아나던 문제 수정 — 조치완료일을 넣으면 공유저장 전에도 그 행을 바로 구글시트에 기록 · 이 PC에서 넣은 날짜는 따로 기억해 다시 불러올 때 빠져 있으면 다시 채움 · 다른 PC가 옛 화면으로 저장해도 이미 있는 조치완료일을 빈칸으로 덮지 않음(직접 지운 경우만 지움)"]
   ]},
