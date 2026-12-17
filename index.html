@@ -7435,12 +7435,12 @@ var NCR_COLS=[
   ["src","구분"],["draw","도번"],["sn","S/N"],["customer","고객"],["date","발생일"],["types","불량유형/내용"],["grade","등급"],
   ["temp","임시조치(D3)"],["cause","발생원인"],["escape","유출원인"],["why","근본원인(5Why)"],
   ["corrective","시정조치"],["preventive","재발방지"],["horiz","수평전개·문서개정(D7)"],["effect","효과확인"],
-  ["by","작성자"],["appr","승인자"],["apprDate","승인일"],["created","최초작성일"],["updated","최종수정일"],["cap","대책서(JSON)"],["qa","경위질문(JSON)"],["mes","MES 생산지시번호"],["memo","메모"],["rc","원인자(JSON)"],["ts","_ts"]
+  ["by","작성자"],["appr","승인자"],["apprDate","승인일"],["created","최초작성일"],["updated","최종수정일"],["cap","대책서(JSON)"],["qa","경위질문(JSON)"],["mes","MES 생산지시번호"],["memo","메모"],["rc","원인자(JSON)"],["sd","처리·전달(JSON)"],["ts","_ts"]
 ];
 var __ncrMeta={}, __ncrOpenTs=0, __ncrSheetLoaded=false;
 function ncrNowStr_(){ var d=new Date(),z=function(n){return String(n).padStart(2,"0");}; return ncrToday_()+" "+z(d.getHours())+":"+z(d.getMinutes()); }
 function ncrCustKey_(r){ return "C|"+String(r.date||"").replace(/[^0-9]/g,"")+"|"+String(r.customer||"").trim()+"|"+ncrNorm_(r.partNo); }
-function ncrHasKey_(key){ var d=__ncrDetail[key]; return !!(d && (d.cause||d.escape||d.why||d.corrective||d.preventive||d.effect)); }
+function ncrHasKey_(key){ var d=__ncrDetail[key]; return !!(d && (d.sd||d.cause||d.escape||d.why||d.corrective||d.preventive||d.effect)); }
 // 이전 형식(키만 있고 필드 없음) 보완: 내부 키 = 도번|S/N|검사일|유형, 고객 키 = C|일자|고객|도번
 function ncrFillFromKey_(key, d){ d=d||{}; var p=String(key).split("|");
   if(p[0]==="C"){ if(!d.src) d.src="고객"; if(!d.customer) d.customer=p[2]||""; if(!d.draw) d.draw=p[3]||""; if(!d.date&&p[1]&&p[1].length>=8) d.date=p[1].slice(0,4)+"-"+p[1].slice(4,6)+"-"+p[1].slice(6,8); }
@@ -7477,7 +7477,7 @@ function ncrEnsure_(onDone){
 }
 function ncrBtnCell_(r, key, meta){
   key=key||ncrKey_(r);
-  __ncrMeta[key]=meta||{ src:"내부", draw:r.draw, sn:r.sn||"", date:r.insDate||r.date||"", types:r.types||"", proc:r.label||"", qty:r.qty||"", act:r.act||"" };
+  __ncrMeta[key]=meta||{ src:"내부", draw:r.draw, sn:r.sn||"", date:r.insDate||r.date||"", types:r.types||"", proc:r.label||"", qty:r.qty||"", act:r.act||"", actDate:r.actDate||"" };
   var has=ncrHasKey_(key), done=ncrDoneKey_(key); var isA=(typeof ncGradeOfTypes_==="function" && ncGradeOfTypes_(r.types)==="A"); var k=ncrEscAttr_(key);
   var lbl, bg; if(done){ lbl="\u2705 NCR"; bg="#1E7A46"; } else if(isA){ lbl=has?"\u26A0 NCR 작성중":"\u26A0 NCR 필수"; bg="#C0392B"; } else if(has){ lbl="\uD83D\uDCDD NCR 작성중"; bg="#B45309"; } else { lbl="\uD83D\uDCDD NCR"; bg="#8A1F1F"; }   // A등급(크리티컬)은 NCR 없으면 미완결
   var __m=__ncrMeta[key]||{};
@@ -9088,8 +9088,187 @@ function ncrMesBind_(d){
   if(typeof processData!=="undefined" && processData && processData.length) fill();
   else if(typeof scanEnsureProcessData==="function") scanEnsureProcessData().then(function(){ if(document.getElementById("ncr-mes-sel")===sel) fill(); });
   else fill(); }
+/* ==================== [추가 2026-12-17] 📝 간단 NCR (검사일보 · 사내 부적합) ====================
+   NCR = ① 무엇이 ② 언제·어디서 ③ 어떻게 처리 ④ 누구에게 전달  (QP-1010 부적합 발생 내역서 기준)
+   · 원인·대책(CAR)은 대상일 때만 표시: A등급(치명) / 동일 도번·같은 불량 1년 내 3회 이상 (QP-1010 부표1)
+     → 처리 방식만 고르면 됨: 사내 시정조치(원인·대책 작성) / 업체 SCAR 발행(외주·구매품) / 불필요(사유)
+   · 저장: NCR_Master 탭 '처리·전달(JSON)' 열(sd) + 기존 열(임시조치·시정조치)에 요약도 함께 기록 → 예전 화면·대장에서도 보임
+   · 예전 항목(5Why·수평전개·효과확인·MES·메모 등)은 지우지 않음 — [자세히(예전 화면)]에서 그대로 열람·수정 */
+var NCR_SD_DISP=["선별","수리·재작업","폐기","반품","특채","이상없음(사용)"];
+var NCR_SD_TO=["생산(제조)","구매·자재","외주 업체","영업·고객","팀장·임원"];
+var NCR_SD_ORG=["사내 공정","외주 공정","구매품(소재)","원인 미상"];
+function ncrSdParse_(v){ if(!v) return {}; if(typeof v==="object") return v; try{ return JSON.parse(String(v))||{}; }catch(_){ return {}; } }
+// CAR(원인·대책) 대상 판단 → 사유 배열 (없으면 [])
+function ncrCarNeed_(d){
+  var why=[], types=String(d.types||"");
+  try{ if(typeof ncGradeOfTypes_==="function" && ncGradeOfTypes_(types)==="A") why.push("치명(A등급) 부적합"); }catch(_){}
+  try{
+    var nd=ncrNorm_(d.draw), me=String(d.date||"").slice(0,10), lab=types.split(",").map(function(s){ return s.replace(/\s*\d+\s*$/,"").trim(); }).filter(Boolean);
+    var ref=me?new Date(me):new Date(), n=1, seen={};
+    (typeof insClosedList_==="function"?insClosedList_(true):[]).forEach(function(c){
+      if(ncrNorm_(c.draw)!==nd) return; var cd=String(c.insDate||"").slice(0,10); if(!cd || cd===me) return;
+      var dd=(ref-new Date(cd))/864e5; if(!(dd>0 && dd<=365)) return;
+      if(!lab.some(function(l){ return String(c.types||"").indexOf(l)>=0; })) return;
+      if(seen[cd]) return; seen[cd]=1; n++; });
+    if(n>=3) why.push("같은 불량 1년 내 "+n+"회 반복");
+  }catch(_){}
+  return why;
+}
+function ncrSdDone_(d){ var s=ncrSdParse_(d&&d.sd); if(!s.disp || !s.ddate || !(s.to&&s.to.length)) return false;
+  if(s.carNeed && s.carNeed.length){ if(!s.car) return false; if(s.car==="사내 시정조치" && !(String(d.cause||"").trim() && String(d.preventive||"").trim())) return false; if(s.car==="불필요" && !String(s.carWhy||"").trim()) return false; }
+  return true; }
+function ncrSdGuessDisp_(t){ t=String(t||""); if(/폐기|스크랩|scrap/i.test(t)) return "폐기"; if(/반품|반출/.test(t)) return "반품"; if(/특채/.test(t)) return "특채"; if(/재작업|재가공|수리|보수|재용접|재세척|연마|디버링|수정/.test(t)) return "수리·재작업"; if(/선별/.test(t)) return "선별"; if(/이상\s*없|양품\s*판정|사용\s*가/.test(t)) return "이상없음(사용)"; return ""; }
+function ncrOpenSimple_(key){
+  var prev=ncrUpgrade_(key, __ncrDetail[key])||{}, m=__ncrMeta[key]||{}, d=ncrFillFromKey_(key, Object.assign({}, m, prev));
+  __ncrOpenTs=Number(d.ts)||0;
+  var E=ncrEsc_, s=ncrSdParse_(d.sd), grade="";
+  try{ grade=(typeof ncGradeOfTypes_==="function")?(ncGradeOfTypes_(d.types)||""):""; }catch(_){}
+  var need=ncrCarNeed_(d), proc=String(d.proc||m.proc||"");
+  // 처음 여는 건: 검사일보 조치 내용·조치완료일로 미리 채움
+  if(!s.disp && !s.dnote){ var a=String(d.act||m.act||""); if(a){ s.dnote=a; s.disp=ncrSdGuessDisp_(a); } if(!s.ddate && (m.actDate||d.actDate)) s.ddate=String(m.actDate||d.actDate).slice(0,10); if(!s.dqty && d.qty) s.dqty=String(d.qty); }
+  if(!s.origin && /수입/.test(proc)) s.origin="외주 공정";
+  var gc={A:["#C0392B","#FDECEC"],B:["#B0662A","#FFF3E6"],C:["#5A6478","#EEF1F6"]}[grade]||["#5A6478","#EEF1F6"];
+  var L='style="display:block;font-size:12px;color:#5A6478;font-weight:700;margin-bottom:3px;"';
+  var IN='width:100%;padding:8px 9px;border:1px solid #D6DEE8;border-radius:8px;box-sizing:border-box;font-size:13.5px;background:#fff;';
+  var box=function(n,t,h,c){ return '<div class="ncrs-box" style="border:1px solid '+(c||"#E4E9F2")+';border-radius:10px;padding:11px 12px;"><div style="font-weight:800;color:#1F2A44;font-size:14px;margin-bottom:8px;"><span style="display:inline-block;width:22px;height:22px;line-height:22px;text-align:center;border-radius:50%;background:#1F2A44;color:#fff;font-size:12px;margin-right:6px;">'+n+'</span>'+t+'</div>'+h+'</div>'; };
+  var chips=function(name,arr,val,multi){ var sel=multi?(val||[]):[val]; return '<div style="display:flex;flex-wrap:wrap;gap:6px;">'+arr.map(function(x){ var on=sel.indexOf(x)>=0; return '<label class="ncrs-chip'+(on?' on':'')+'"><input type="'+(multi?"checkbox":"radio")+'" name="'+name+'" value="'+E(x)+'"'+(on?' checked':'')+'>'+E(x)+'</label>'; }).join("")+'</div>'; };
+  var html='<div id="ncr-ov" style="position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:100070;display:flex;align-items:center;justify-content:center;padding:10px;">'
+    +'<style>#ncr-ov .ncrs-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid #D0D5DD;background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer;user-select:none;color:#344054;}#ncr-ov .ncrs-chip input{display:none;}#ncr-ov .ncrs-chip.on{background:#1F2A44;border-color:#1F2A44;color:#fff;font-weight:700;}#ncr-ov .ncrs-row{display:flex;gap:8px;flex-wrap:wrap;}#ncr-ov .ncrs-row>*{flex:1 1 140px;min-width:0;}</style>'
+    +'<div style="background:#fff;border-radius:14px;max-width:640px;width:100%;max-height:94vh;overflow:auto;box-shadow:0 16px 50px rgba(0,0,0,.35);">'
+    +'<div style="background:#8A1F1F;color:#fff;padding:12px 16px;font-weight:800;position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;"><span style="flex:1;">📝 NCR 부적합 보고서 · '+E(d.draw||"")+'</span><button type="button" onclick="var o=document.getElementById(\'ncr-ov\');if(o)o.remove();" style="background:rgba(255,255,255,.18);color:#fff;border:none;border-radius:7px;padding:5px 10px;cursor:pointer;font-weight:700;">✕</button></div>'
+    +'<div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;">'
+    // 한 줄 설명
+    +'<div style="background:#F6FEF9;border:1px solid #ABEFC6;border-radius:10px;padding:9px 11px;"><label '+L+'>✍ 한 줄로 적고 [⚡ 채우기] — 처리·발생처·업체·전달 대상을 골라 줍니다</label><div style="display:flex;gap:6px;"><input id="ncrs-line" placeholder="예) E-BEAM 외주(한라이빈텍) 용접부 LEAK, 폐기" style="'+IN+'flex:1;"><button type="button" onclick="ncrSdLine_()" style="background:#067647;color:#fff;border:none;border-radius:8px;padding:0 12px;font-weight:800;cursor:pointer;white-space:nowrap;">⚡ 채우기</button></div><div id="ncrs-line-note" style="font-size:11.5px;color:#475467;margin-top:4px;"></div></div>'
+    // ① 무엇이
+    +box("1","무엇이",
+       '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:#1F2A44;margin-bottom:8px;"><span><b>도번</b> '+E(d.draw||"-")+'</span>'+(d.sn?('<span><b>S/N</b> '+E(d.sn)+'</span>'):'')+'<span><b>부적합</b> '+E(d.types||"-")+'</span>'+(d.qty?('<span><b>수량</b> '+E(d.qty)+'개</span>'):'')+(grade?('<span style="background:'+gc[1]+';color:'+gc[0]+';border-radius:6px;padding:0 8px;font-weight:800;">'+grade+'등급</span>'):'')+'</div>'
+      +'<label '+L+'>현상 (선택 — 어떤 상태인지 한 줄)</label><input id="ncrs-desc" value="'+E(s.desc||"")+'" placeholder="예) 용접부 미세 누설, He LEAK 1.2E-8" style="'+IN+'">')
+    // ② 언제·어디서
+    +box("2","언제 · 어디서",
+       '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:#1F2A44;margin-bottom:8px;"><span><b>발생일</b> '+E(String(d.date||"-").slice(0,10))+'</span>'+(proc?('<span><b>발견</b> '+E(proc)+'</span>'):'')+'</div>'
+      +'<label '+L+'>발생처</label>'+chips("ncrs-org",NCR_SD_ORG,s.origin)
+      +'<div id="ncrs-vwrap" style="margin-top:8px;'+(/외주|구매/.test(s.origin||"")?'':'display:none;')+'"><label '+L+'>업체명</label><input id="ncrs-vendor" value="'+E(s.vendor||"")+'" placeholder="예) 한라이빈텍" style="'+IN+'"></div>')
+    // ③ 처리
+    +box("3","어떻게 처리했나",
+       chips("ncrs-disp",NCR_SD_DISP,s.disp)
+      +'<div class="ncrs-row" style="margin-top:8px;"><label><span '+L+'>처리 수량</span><input id="ncrs-dqty" type="number" min="0" value="'+E(s.dqty||"")+'" style="'+IN+'"></label><label><span '+L+'>처리 완료일</span><input id="ncrs-ddate" type="date" value="'+E(s.ddate||"")+'" style="'+IN+'"></label></div>'
+      +'<label style="display:block;margin-top:8px;"><span '+L+'>처리 내용</span><textarea id="ncrs-dnote" rows="2" placeholder="예) LEAK품 1개 폐기, 동일 LOT 2개 LEAK 재검사 이상 없음" style="'+IN+'resize:vertical;">'+E(s.dnote||"")+'</textarea></label>')
+    // ④ 전달
+    +box("4","누구에게 전달했나",
+       chips("ncrs-to",NCR_SD_TO,s.to||[],true)
+      +'<div class="ncrs-row" style="margin-top:8px;"><label><span '+L+'>전달일</span><input id="ncrs-tdate" type="date" value="'+E(s.tdate||"")+'" style="'+IN+'"></label><label style="flex:2 1 200px;"><span '+L+'>전달 내용·방법</span><input id="ncrs-tnote" value="'+E(s.tnote||"")+'" placeholder="예) 구매팀 통해 업체 통보, SNS 공유" style="'+IN+'"></label></div>')
+    // CAR
+    +'<div id="ncrs-car" style="border:1px solid '+(need.length?'#FDA29B':'#E4E9F2')+';background:'+(need.length?'#FFFBFA':'#FAFBFC')+';border-radius:10px;padding:11px 12px;">'
+      +'<div style="font-weight:800;font-size:14px;color:'+(need.length?'#B42318':'#5A6478')+';margin-bottom:6px;">'+(need.length?('⚠ 원인·대책(CAR) 필요 — '+E(need.join(" · "))):'원인·대책(CAR) — 대상 아님 (필요하면 작성)')+'</div>'
+      +(need.length?'<div style="font-size:11.5px;color:#667085;margin-bottom:8px;">QP-1010 부표1: 치명 결함·같은 불량 반복이면 시정조치. 외주·구매품이면 업체에 SCAR를 보내고 회신을 받으면 됩니다.</div>':'')
+      +chips("ncrs-cm",["사내 시정조치","업체 SCAR 발행","불필요"],s.car)
+      +'<div id="ncrs-cin" style="margin-top:8px;'+(s.car==="사내 시정조치"?'':'display:none;')+'">'
+        +'<label style="display:block;"><span '+L+'>발생 원인 (왜 생겼나)</span><textarea id="ncrs-cause" rows="2" style="'+IN+'resize:vertical;">'+E(d.cause||"")+'</textarea></label>'
+        +'<label style="display:block;margin-top:6px;"><span '+L+'>유출 원인 (왜 못 걸렀나)</span><textarea id="ncrs-escape" rows="2" style="'+IN+'resize:vertical;">'+E(d.escape||"")+'</textarea></label>'
+        +'<label style="display:block;margin-top:6px;"><span '+L+'>원인자 (사람·설비·공정·업체)</span><input id="ncrs-who" value="'+E(ncrRcParse_(d.rc).who||"")+'" placeholder="예) MCT 3호기 / 홍OO" style="'+IN+'"></label>'
+        +'<label style="display:block;margin-top:6px;"><span '+L+'>재발 방지 대책</span><textarea id="ncrs-prev" rows="2" style="'+IN+'resize:vertical;">'+E(d.preventive||"")+'</textarea></label></div>'
+      +'<div id="ncrs-sin" style="margin-top:8px;'+(s.car==="업체 SCAR 발행"?'':'display:none;')+'"><div class="ncrs-row"><label><span '+L+'>SCAR 발행일</span><input id="ncrs-sdate" type="date" value="'+E(s.scarDate||"")+'" style="'+IN+'"></label><label><span '+L+'>업체 회신일</span><input id="ncrs-sret" type="date" value="'+E(s.scarRet||"")+'" style="'+IN+'"></label></div></div>'
+      +'<div id="ncrs-nin" style="margin-top:8px;'+(s.car==="불필요"?'':'display:none;')+'"><label><span '+L+'>불필요 사유</span><input id="ncrs-cwhy" value="'+E(s.carWhy||"")+'" placeholder="예) 단발성 취급 불량, 작업자 현장 교육으로 종결" style="'+IN+'"></label></div>'
+    +'</div>'
+    +'<div class="ncrs-row"><label><span '+L+'>작성자</span><input id="ncrs-by" value="'+E(d.by||ncrWho_())+'" style="'+IN+'"></label><label><span '+L+'>승인자</span><input id="ncrs-appr" value="'+E(d.appr||"")+'" style="'+IN+'"></label><label><span '+L+'>승인일</span><input id="ncrs-apprDate" type="date" value="'+E(d.apprDate||"")+'" style="'+IN+'"></label></div>'
+    +'<div id="ncrs-state" style="font-size:12px;color:#667085;"></div>'
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap;">'
+      +'<button type="button" id="ncr-save-btn" onclick="ncrCommitSimple_(\''+ncrEscAttr_(key)+'\')" style="flex:2 1 140px;background:#8A1F1F;color:#fff;border:none;border-radius:9px;padding:12px;font-weight:800;cursor:pointer;font-size:14px;">저장</button>'
+      +'<button type="button" onclick="ncrPrintOne_(\''+ncrEscAttr_(key)+'\')" style="flex:1 1 80px;background:#475569;color:#fff;border:none;border-radius:9px;padding:12px;font-weight:700;cursor:pointer;">🖨 출력</button>'
+      +'<button type="button" onclick="ncrOpenFull_(\''+ncrEscAttr_(key)+'\')" title="5Why·수평전개·효과확인·MES QR·Claude 등 예전 전체 화면" style="flex:1 1 110px;background:#fff;color:#475569;border:1px solid #D0D5DD;border-radius:9px;padding:12px;font-weight:700;cursor:pointer;">자세히(예전 화면)</button>'
+    +'</div>'
+    +'<div style="font-size:11px;color:#8A93A6;">최초작성 '+E(d.created||"-")+' · 최종수정 '+E(d.updated||"-")+' · 저장 위치: 구글시트 \''+NCR_TAB+'\' 탭</div>'
+    +'</div></div></div>';
+  var old=document.getElementById("ncr-ov"); if(old) old.remove();
+  var w=document.createElement("div"); w.innerHTML=html; document.body.appendChild(w.firstChild);
+  var ov=document.getElementById("ncr-ov"); ov.__need=need;
+  ov.addEventListener("click",function(e){ if(e.target===ov) ov.remove(); });
+  ov.addEventListener("change",function(e){ var t=e.target; if(!t||!t.name) return;
+    if(/^ncrs-/.test(t.name)){ ov.querySelectorAll('input[name="'+t.name+'"]').forEach(function(x){ x.parentNode.classList.toggle("on", x.checked); }); }
+    if(t.name==="ncrs-org"){ document.getElementById("ncrs-vwrap").style.display=/외주|구매/.test(t.value)?"":"none"; }
+    if(t.name==="ncrs-cm"){ document.getElementById("ncrs-cin").style.display=(t.value==="사내 시정조치")?"":"none"; document.getElementById("ncrs-sin").style.display=(t.value==="업체 SCAR 발행")?"":"none"; document.getElementById("ncrs-nin").style.display=(t.value==="불필요")?"":"none"; }
+    ncrSdState_(); });
+  ov.addEventListener("input", function(){ ncrSdState_(); });
+  ncrSdState_();
+}
+function ncrSdRadio_(n){ var x=document.querySelector('#ncr-ov input[name="'+n+'"]:checked'); return x?x.value:""; }
+function ncrSdChecks_(n){ return [].slice.call(document.querySelectorAll('#ncr-ov input[name="'+n+'"]:checked')).map(function(x){ return x.value; }); }
+function ncrSdSet_(n, v){ document.querySelectorAll('#ncr-ov input[name="'+n+'"]').forEach(function(x){ var on=Array.isArray(v)?(v.indexOf(x.value)>=0):(x.value===v); x.checked=on; x.parentNode.classList.toggle("on", on); }); var e=document.querySelector('#ncr-ov input[name="'+n+'"]:checked'); if(e){ e.dispatchEvent(new Event("change",{bubbles:true})); } }
+function ncrSdGet_(){ var g=function(id){ return String((document.getElementById(id)||{}).value||"").trim(); }; var ov=document.getElementById("ncr-ov");
+  return { desc:g("ncrs-desc"), origin:ncrSdRadio_("ncrs-org"), vendor:g("ncrs-vendor"), disp:ncrSdRadio_("ncrs-disp"), dqty:g("ncrs-dqty"), ddate:g("ncrs-ddate"), dnote:g("ncrs-dnote"),
+    to:ncrSdChecks_("ncrs-to"), tdate:g("ncrs-tdate"), tnote:g("ncrs-tnote"), car:ncrSdRadio_("ncrs-cm"), scarDate:g("ncrs-sdate"), scarRet:g("ncrs-sret"), carWhy:g("ncrs-cwhy"), carNeed:(ov&&ov.__need)||[] }; }
+function ncrSdState_(){ var el=document.getElementById("ncrs-state"); if(!el) return; var s=ncrSdGet_(), miss=[];
+  if(!s.disp) miss.push("처리 구분"); if(!s.ddate) miss.push("처리 완료일"); if(!s.to.length) miss.push("전달 대상");
+  if(s.carNeed.length){ if(!s.car) miss.push("CAR 방식"); else if(s.car==="사내 시정조치" && !(String((document.getElementById("ncrs-cause")||{}).value||"").trim() && String((document.getElementById("ncrs-prev")||{}).value||"").trim())) miss.push("발생 원인·재발 방지"); else if(s.car==="불필요" && !s.carWhy) miss.push("불필요 사유"); }
+  el.innerHTML=miss.length?('<span style="color:#B54708;">⏳ 저장은 되지만 아직 미완료 — 남은 것: <b>'+miss.join(", ")+'</b></span>'):'<span style="color:#067647;font-weight:700;">✅ 다 채웠습니다 — 저장하면 NCR 완료(종결)</span>'; }
+// 한 줄 설명 → 칸 채우기
+function ncrSdLine_(){
+  var t=String((document.getElementById("ncrs-line")||{}).value||"").trim(), note=document.getElementById("ncrs-line-note"), got=[];
+  if(!t){ if(note) note.textContent="먼저 한 줄을 적어 주세요."; return; }
+  var set=function(id,v){ var e=document.getElementById(id); if(e && v && !String(e.value||"").trim()){ e.value=v; got.push(id); } };
+  var disp=ncrSdGuessDisp_(t); if(disp){ ncrSdSet_("ncrs-disp", disp); got.push("처리 "+disp); }
+  var vendor=""; var mp=t.match(/\(([^()]{2,20})\)/); if(mp && !/^주$|^㈜$/.test(mp[1])) vendor=mp[1].replace(/^\s*(주|㈜)\s*/,"").trim();
+  if(!vendor){ var mv=t.match(/([가-힣A-Za-z0-9㈜]{2,15})\s*(?:업체)?\s*에서/); if(mv && !/외주|사내|공정|검사|용접|E-?BEAM|가공/i.test(mv[1])) vendor=mv[1]; }
+  var ext=/외주|협력|업체|㈜|\(주\)|도금|아노다이징|열처리|E-?BEAM|이빔|용접\s*외주/i.test(t) || !!vendor;
+  var buy=/구매품|소재|원자재|자재\s*불량/.test(t);
+  if(ext||buy){ ncrSdSet_("ncrs-org", buy&&!ext?"구매품(소재)":"외주 공정"); got.push(buy&&!ext?"발생처 구매품":"발생처 외주"); document.getElementById("ncrs-vwrap").style.display=""; }
+  if(vendor){ set("ncrs-vendor", vendor); }
+  var to=[].concat(ncrSdChecks_("ncrs-to")); var add=function(x){ if(to.indexOf(x)<0) to.push(x); };
+  if(ext||buy){ add("구매·자재"); add("외주 업체"); } if(/재작업|재가공|수리|선별/.test(t)) add("생산(제조)"); if(/고객|유진/.test(t)) add("영업·고객");
+  if(to.length){ ncrSdSet_("ncrs-to", to); got.push("전달 "+to.join("·")); set("ncrs-tdate", ncrToday_()); }
+  var desc=t.replace(/\s*[,，]?\s*(폐기|반품|특채|재작업|선별)\s*(처리|함|완료)?\s*$/,"").trim(); set("ncrs-desc", desc);
+  var dn=(disp?(desc+" → "+disp):t)+(vendor?(" · 업체: "+vendor):""); set("ncrs-dnote", dn);
+  if(!String((document.getElementById("ncrs-ddate")||{}).value||"").trim() && disp) set("ncrs-ddate", ncrToday_());
+  var ov=document.getElementById("ncr-ov"); if(ov && ov.__need && ov.__need.length && !ncrSdRadio_("ncrs-cm") && (ext||buy)){ ncrSdSet_("ncrs-cm","업체 SCAR 발행"); got.push("CAR → 업체 SCAR"); }
+  if(note) note.innerHTML=got.length?('✅ 채움: '+got.filter(function(x){ return x.indexOf("ncrs-")!==0; }).join(" · ")+' — 확인 후 저장하세요.'):'알아본 단어가 없습니다. 칸을 직접 골라 주세요.';
+  ncrSdState_();
+}
+function ncrCommitSimple_(key){
+  var g=function(id){ return String((document.getElementById(id)||{}).value||"").trim(); };
+  var prev=ncrUpgrade_(key, __ncrDetail[key])||{}, m=__ncrMeta[key]||{}, base=ncrFillFromKey_(key, Object.assign({}, m, prev));
+  var grade=""; try{ if(typeof ncGradeOfTypes_==="function") grade=ncGradeOfTypes_(base.types)||""; }catch(_){}
+  var s=ncrSdGet_(), rec=Object.assign({}, base, { grade:grade, sd:JSON.stringify(s), by:g("ncrs-by")||ncrWho_(), appr:g("ncrs-appr"), apprDate:g("ncrs-apprDate"), created:base.created||ncrNowStr_(), updated:ncrNowStr_(), ts:Date.now() });
+  // 예전 열에도 요약 기록 (대장·예전 화면·출력 호환)
+  var dsum=[s.disp, s.dqty?(s.dqty+"개"):"", s.ddate?("완료 "+s.ddate):""].filter(Boolean).join(" · ");
+  rec.temp=[dsum, s.dnote].filter(Boolean).join("\n") || base.temp || "";
+  rec.corrective=base.corrective || ((s.disp||s.dnote)?("처리: "+[dsum, s.dnote].filter(Boolean).join(" / ")):"");
+  if(s.car==="사내 시정조치"){ rec.cause=g("ncrs-cause"); rec.escape=g("ncrs-escape"); rec.preventive=g("ncrs-prev"); var rc=ncrRcParse_(base.rc); var who=g("ncrs-who"); if(who||rc.who){ rc.who=who; if(!rc.ctype && /외주|구매/.test(s.origin)) rc.ctype="협력사(외주)"; rec.rc=JSON.stringify(rc); } }
+  else if(s.car==="업체 SCAR 발행" && s.vendor){ var rc2=ncrRcParse_(base.rc); if(!rc2.who) rc2.who=s.vendor; if(!rc2.ctype) rc2.ctype="협력사(외주)"; if(!rc2.atype) rc2.atype="협력사 CAR(SCAR)"; rec.rc=JSON.stringify(rc2); }
+  var btn=document.getElementById("ncr-save-btn"); if(btn){ btn.disabled=true; btn.textContent="저장 중…"; }
+  var doSave=function(){
+    __ncrDetail[key]=rec; ncrSave_(); ncrPostRows_([ncrRowFromRec_(key,rec)]);
+    var o=document.getElementById("ncr-ov"); if(o) o.remove();
+    var dov=document.getElementById("dhist-ov"); if(dov && typeof insShowDefectHist_==="function"){ dov.remove(); insShowDefectHist_(); }
+    try{ if(document.getElementById("nc-content") && typeof ncRender==="function") ncRender(); }catch(_){}
+    try{ if(document.getElementById("ncr-body")) ncrRenderBody_(); }catch(_){}
+    try{ if(typeof insRender==="function" && document.getElementById("insrep-content")) insRender(); }catch(_){}
+  };
+  ncrReadSheet_(function(sm){ var sv=sm&&sm[key];
+    if(sv && sv.ts>__ncrOpenTs){
+      if(!confirm("다른 PC에서 이 NCR을 먼저 수정했습니다 ("+(sv.updated||"")+", "+(sv.by||"")+").\n\n[확인] 내 내용으로 덮어쓰기\n[취소] 저장 안 함 (다시 열면 최신 내용 표시)")){
+        __ncrDetail[key]=sv; ncrSave_(); if(btn){ btn.disabled=false; btn.textContent="저장"; } var o=document.getElementById("ncr-ov"); if(o) o.remove(); return; }
+      rec.created=sv.created||rec.created; }
+    doSave(); });
+}
+function ncrOpenFull_(key){ window.__ncrForceFull=true; try{ ncrOpen_(key); }finally{ window.__ncrForceFull=false; } }
+function ncrPrintSimple_(key, d){
+  var E=ncrEsc_, s=ncrSdParse_(d.sd), grade=""; try{ grade=ncGradeOfTypes_(d.types)||""; }catch(_){}
+  var row=function(t,v){ return '<tr><th style="width:150px;background:#F0F4F8;text-align:left;padding:8px;border:1px solid #999;vertical-align:top;">'+t+'</th><td style="padding:8px;border:1px solid #999;white-space:pre-wrap;">'+(v||"")+'</td></tr>'; };
+  var car=(s.carNeed&&s.carNeed.length)?('대상 ('+E(s.carNeed.join(", "))+') → '+E(s.car||"미정")+(s.car==="업체 SCAR 발행"?(' · 발행 '+E(s.scarDate||"-")+' · 회신 '+E(s.scarRet||"-")):'')+(s.car==="불필요"?(' · 사유: '+E(s.carWhy||"")):'')):(s.car?E(s.car):'대상 아님');
+  if(s.car==="사내 시정조치") car+='<br><b>발생 원인</b> '+E(d.cause||"")+'<br><b>유출 원인</b> '+E(d.escape||"")+'<br><b>원인자</b> '+E(ncrRcParse_(d.rc).who||"")+'<br><b>재발 방지</b> '+E(d.preventive||"");
+  var html='<html><head><title>NCR 부적합 보고서</title><meta charset="utf-8"><style>body{font-family:"Malgun Gothic",sans-serif;padding:24px;}table{border-collapse:collapse;width:100%;}h2{margin:0 0 6px;}</style></head><body>'
+    +'<h2>📝 NCR 부적합 보고서</h2><div style="color:#666;font-size:12px;margin-bottom:12px;">작성자 '+E(d.by||"")+' · 최초작성 '+E(d.created||"")+' · 최종수정 '+E(d.updated||"")+'</div><table>'
+    +row("① 무엇이", '도번 <b>'+E(d.draw||"")+'</b>'+(d.sn?(' · S/N '+E(d.sn)):'')+' · '+E(d.types||"")+(d.qty?(' · '+E(d.qty)+'개'):'')+(grade?(' · <b>'+grade+'등급</b>'):'')+(s.desc?('<br>현상: '+E(s.desc)):''))
+    +row("② 언제·어디서", '발생일 '+E(String(d.date||"").slice(0,10))+(d.proc?(' · 발견 '+E(d.proc)):'')+(s.origin?(' · 발생처 '+E(s.origin)):'')+(s.vendor?(' ('+E(s.vendor)+')'):''))
+    +row("③ 처리", E([s.disp, s.dqty?(s.dqty+"개"):"", s.ddate?("완료 "+s.ddate):""].filter(Boolean).join(" · "))+(s.dnote?('<br>'+E(s.dnote)):''))
+    +row("④ 전달", E((s.to||[]).join(", "))+(s.tdate?(' · '+E(s.tdate)):'')+(s.tnote?('<br>'+E(s.tnote)):''))
+    +row("원인·대책(CAR)", car)+'</table>'
+    +'<table style="margin-top:14px;width:320px;margin-left:auto;"><tr><th style="border:1px solid #999;padding:6px;background:#F0F4F8;">작성</th><th style="border:1px solid #999;padding:6px;background:#F0F4F8;">승인</th></tr><tr><td style="border:1px solid #999;height:48px;text-align:center;">'+E(d.by||"")+'</td><td style="border:1px solid #999;text-align:center;">'+E(d.appr||"")+'<div style="font-size:11px;color:#666;">'+E(d.apprDate||"")+'</div></td></tr></table></body></html>';
+  qmsPrintHtml_(html);
+}
 function ncrOpen_(key){
   var d=ncrUpgrade_(key, __ncrDetail[key])||{}; var m=__ncrMeta[key]||{}; d=ncrFillFromKey_(key, Object.assign({}, m, d));
+  if(!window.__ncrForceFull && d.src!=="고객") return ncrOpenSimple_(key);   // [추가 2026-12-17] 사내(검사일보) 부적합은 간단 NCR
   __ncrOpenTs=Number(d.ts)||0;
   var E=ncrEsc_;
   var ta=function(id,ph,val,h){ return '<label style="font-size:12px;color:#5A6478;font-weight:700;">'+ph+'<textarea id="'+id+'" rows="'+(h||2)+'" style="width:100%;padding:7px;border:1px solid #D6DEE8;border-radius:7px;margin-top:3px;box-sizing:border-box;font-size:13px;resize:vertical;">'+E(val||"")+'</textarea></label>'; };
@@ -9186,6 +9365,7 @@ function qmsPrintPopup_(html){ var w=window.open("","_blank"); if(!w){ alert("�
   w.document.write(html); w.document.close(); setTimeout(function(){ try{ w.print(); }catch(_){} }, 400); }
 function ncrPrintOne_(key){
   var d=ncrFillFromKey_(key, Object.assign({}, __ncrMeta[key]||{}, __ncrDetail[key]||{})); var E=ncrEsc_;
+  if(d.sd && d.src!=="고객" && !document.getElementById("ncr-temp")) return ncrPrintSimple_(key, d);   // [추가 2026-12-17] 간단 NCR 출력
   var mesNo=String(((document.getElementById("ncr-mes")||{}).value)||d.mes||"").trim(), mesI=mesNo?ncrMesInfo_(mesNo):null;   // [추가] MES QR
   var mesHtml=mesNo?('<div style="float:right;text-align:center;margin:0 0 8px 14px;"><img src="'+ncrMesQr_(mesNo,300)+'" style="width:100px;height:100px;"><div style="font-size:11px;color:#333;margin-top:3px;line-height:1.35;">MES 생산지시번호<br><b style="font-size:12.5px;">'+E(mesNo)+'</b>'+(mesI&&mesI.ctrl?('<br>관리번호 '+E(mesI.ctrl)):'')+'</div></div>'):'';
   var row=function(t,v){ return '<tr><th style="width:170px;background:#F0F4F8;text-align:left;padding:8px;border:1px solid #999;vertical-align:top;">'+t+'</th><td style="padding:8px;border:1px solid #999;white-space:pre-wrap;">'+E(v||"")+'</td></tr>'; };
@@ -9197,7 +9377,7 @@ function ncrPrintOne_(key){
   qmsPrintHtml_(html);
 }
 // [종결 규칙] A등급(크리티컬)은 NCR 완료(발생원인 또는 5Why + 재발방지)해야 종결. 기준일(NCR_CUTOVER) 이후 발생 건만 적용(과거 엑셀 시기 건은 소급 안 함)
-function ncrDoneKey_(key){ var d=__ncrDetail[key]; return !!(d && (d.cause||d.why) && d.preventive); }
+function ncrDoneKey_(key){ var d=__ncrDetail[key]; return !!(d && (((d.cause||d.why) && d.preventive) || (d.sd && typeof ncrSdDone_==="function" && ncrSdDone_(d)))); }   // [추가 2026-12-17] 간단 NCR: 처리·완료일·전달(+CAR 대상이면 방식) 채우면 완료
 function ncrAfterCut_(date){ var n=ncrDateNum_(date); return !!n && n>=NCR_CUTOVER.replace(/-/g,""); }
 function ncrNeedA_(types, key, date){ try{ return (typeof ncGradeOfTypes_==="function") && ncGradeOfTypes_(types)==="A" && ncrAfterCut_(date) && !ncrDoneKey_(key); }catch(_){ return false; } }
 function ncrWaitInternal_(){ var n=0; try{ insClosedList_(true).forEach(function(c){ if(ncrNeedA_(c.types, ncrKey_(c), c.insDate)) n++; }); }catch(_){} return n; }
@@ -36199,7 +36379,7 @@ function insGradeClose_(){ var o=document.getElementById("insgrade-ov"); if(o) o
 function insNcrLink_(cfgKey, row){
   try{ if(typeof ncrBtnCell_!=="function" || typeof ncrKey_!=="function") return "";
     var d=insRowDefect_(cfgKey,row); if(!d) return ""; var draw=String(row.draw||"").trim(), sn=String(row.sn||"").trim(); if(!draw && !sn) return "";
-    var r={ draw:draw, sn:sn, insDate:String(row.insDate||""), types:d.types, label:insTypeLabel(cfgKey), qty:d.qty, act:String(row.act||"").trim() };
+    var r={ draw:draw, sn:sn, insDate:String(row.insDate||""), types:d.types, label:insTypeLabel(cfgKey), qty:d.qty, act:String(row.act||"").trim(), actDate:String(row.actDate||"").trim() };
     var key=ncrKey_(r), has=(typeof __ncrDetail!=="undefined") && !!__ncrDetail[key], isA=ncGradeOfTypes_(d.types)==="A";
     if(!has && !(isA && ncrAfterCut_(r.insDate))) return "";
     return '<span style="display:inline-block;margin-right:3px;vertical-align:middle;">'+ncrBtnCell_(r, key)+'</span>';
@@ -40772,6 +40952,7 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
   { rev:"10.25", date:"2026-12-17", items:[
+    ["검사 일보 NCR","NCR 간단 화면 — ① 무엇이 ② 언제·어디서(발생처·업체) ③ 처리(선별·재작업·폐기·반품·특채, 수량·완료일·내용) ④ 전달(대상·날짜·내용)만 쓰면 완료 · 한 줄 설명 ⚡ 채우기(처리·외주·업체·전달 자동 선택) · 원인·대책(CAR)은 A등급·같은 불량 1년 내 3회 이상일 때만 표시(사내 시정조치/업체 SCAR/불필요 사유) · 예전 항목은 [자세히(예전 화면)]에 그대로 · 고객부적합 NCR은 그대로"],
     ["검사 일보","조치완료일이 다시 비어 '이월'로 되살아나던 문제 수정 — 조치완료일을 넣으면 공유저장 전에도 그 행을 바로 구글시트에 기록 · 이 PC에서 넣은 날짜는 따로 기억해 다시 불러올 때 빠져 있으면 다시 채움 · 다른 PC가 옛 화면으로 저장해도 이미 있는 조치완료일을 빈칸으로 덮지 않음(직접 지운 경우만 지움)"]
   ]},
   { rev:"10.25", date:"2026-12-16", items:[
