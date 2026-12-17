@@ -35320,12 +35320,14 @@ function insLoadFromSheetToView_(all){
   if(badge){ badge.textContent="시트 읽는 중…"; badge.style.background="#5A6478"; }
   insReadTypeFromSheet_(t, function(res){
     if(!res){ if(badge){ badge.textContent="출처: 기존(blob)"; badge.style.background="#8A93A6"; } alert("시트에서 읽지 못했습니다 (탭이 비었거나 아직 저장 안 됨)."); return; }
+    insHealResolved_(t, res, function(){   // [추가 2026-12-17] 수동 불러오기도 조치완료일 복구 적용
     var rows = all ? res.all : res.filtered;
     insState[t].rows = insEnsureIds_(rows); insBaseReset_(t, insState[t].rows);
     try{ if(typeof insApplyPend_==="function") insApplyPend_(t); }catch(_){}   // [추가] 검수LIST에서 넣고 아직 저장 안 한 행 유지
     window.__insEditedAt=Date.now();
     if(typeof insRender==="function") insRender();
     if(badge){ badge.textContent = all ? ("출처: 시트 (전체 "+res.all.length+"행)") : ("출처: 시트 ("+res.filtered.length+"행 · 30일+미처리)"); badge.style.background="#1E7A46"; }
+    });
   });
 }
 // 검사일보 열 때/유형 바꿀 때 시트에서 자동 로드(30일+미처리). 실패 시 기존 blob 폴백.
@@ -35352,6 +35354,13 @@ function insHealResolved_(type, res, cb){
       var key=function(r){ return [String(r.insDate||"").slice(0,10), insNormDraw_(r.draw), String(r.sn||"").replace(/\s+/g,""), Number(r.insCnt)||0].join("|"); };
       var byId={}, byKey={}, add=function(r){ if(!r || !String(r.actDate||"").trim()) return; if(r._id && !r.__genId) byId[r._id]=r; byKey[key(r)]=r; };
       (res.all||[]).forEach(add); (blobRows||[]).forEach(add);
+      // [추가 2026-12-17] 이 PC에서 넣은 조치완료일(insActKeep) — 시트에 반영 확인되면 기억 삭제, 아직이면 다시 채움
+      var __K=insActKeepGet_(), __kt=__K[type]||{}, __kc=false, __sid={}, __now=Date.now();
+      (res.all||[]).forEach(function(r){ if(r && r._id && !r.__genId) __sid[r._id]=r; });
+      Object.keys(__kt).forEach(function(id){ var e=__kt[id]||{}, sr=__sid[id];
+        if((sr && String(sr.actDate||"").trim()) || !e.d || (__now-(e.at||0))>45*864e5){ delete __kt[id]; __kc=true; return; }
+        var f={ _id:id, actDate:e.d, act:e.a||"" }; if(!byId[id]) byId[id]=f; if(e.k && !byKey[e.k]) byKey[e.k]=f; });
+      if(__kc){ __K[type]=__kt; insActKeepPut_(__K); }
       var healed=[], today=new Date().toISOString().slice(0,10);
       (res.all||[]).forEach(function(r){ if(!r || String(r.actDate||"").trim() || !insRowDefect_(type,r)) return;
         var m=(r._id && byId[r._id]) || byKey[key(r)]; if(!m) return;
@@ -36652,7 +36661,7 @@ function insSaveLocalNow(){
   try{ if(!window.__quotaWarned){ window.__quotaWarned=true; alert("⚠ 브라우저 저장공간이 부족해 로컬 자동저장이 실패했습니다.\n\n입력한 내용이 사라지지 않도록 [☁ 공유저장]을 눌러 클라우드에 저장하세요.\n(재고 캐시를 정리했으니 다시 저장하면 됩니다.)"); } }catch(_){}
 }
 var __insSaveTimer=null;
-function insSaveLocal(){ if(__insSaveTimer) clearTimeout(__insSaveTimer); __insSaveTimer=setTimeout(insSaveLocalNow, 350); }
+function insSaveLocal(){ if(__insSaveTimer) clearTimeout(__insSaveTimer); __insSaveTimer=setTimeout(function(){ insSaveLocalNow(); try{ insActWatch_(); }catch(_){} }, 350); }
 try{ window.addEventListener("beforeunload", insSaveLocalNow); document.addEventListener("visibilitychange", function(){ if(document.visibilityState==="hidden") insSaveLocalNow(); }); }catch(e){}
 function insRestoreLocal(){
   try{ var s=localStorage.getItem(INSREP_LS_KEY); if(s) insApplySnapshot(JSON.parse(s)); }catch(e){}
@@ -36774,13 +36783,41 @@ function insBaseSet_(t, rows){ try{ var m=__insBase[t]=__insBase[t]||{}; (rows||
 function insBaseReset_(t, rows){ __insBase[t]={}; insBaseSet_(t, rows); }
 function insRowDirty_(t, r){ var b=(__insBase[t]||{})[r&&r._id]; return !b || b!==JSON.stringify(insRowCore_(r)); }
 function insMerge3_(t, L, C){
-  var bj=(__insBase[t]||{})[L&&L._id]; if(!bj || !C) return L;
+  var bj=(__insBase[t]||{})[L&&L._id];
+  if(!bj || !C){ if(C && L && !String(L.actDate||"").trim() && String(C.actDate||"").trim()){ var o0=JSON.parse(JSON.stringify(L)); o0.actDate=C.actDate; if(!String(o0.act||"").trim() && C.act) o0.act=C.act; return o0; } return L; }   // [추가 2026-12-17] 기준 없는 행도 조치완료일은 빈칸으로 덮지 않음
   var B={}; try{ B=JSON.parse(bj); }catch(_){ return L; }
   var Lc=insRowCore_(L), out=JSON.parse(JSON.stringify(C)), keys={}, J=JSON.stringify;
   Object.keys(Lc).concat(Object.keys(B)).forEach(function(k){ keys[k]=1; });
   Object.keys(keys).forEach(function(k){ var lv=(k in Lc)?Lc[k]:"", bv=(k in B)?B[k]:""; if(J(lv)!==J(bv)) out[k]=L[k]; });
   Object.keys(L).forEach(function(k){ if(k.indexOf("__")===0 && !(k in out)) out[k]=L[k]; });
   out._id=L._id; return out; }
+/* [추가 2026-12-17] 조치완료일 유지 — 넣은 조치완료일이 다시 비어 '이월'로 되살아나지 않게
+   ① 입력 즉시 그 행을 구글시트에 기록(공유저장 안 눌러도 다른 PC에 보임) · 다른 칸은 그대로 ☁ 공유저장
+   ② 이 PC에서 넣은 날짜를 따로 기억(insActKeep) → 시트에서 다시 불러왔을 때 빠져 있으면 다시 채우고 시트에 고쳐 씀(시트에 반영 확인되면 기억 삭제)
+   ③ 다른 PC가 옛 화면으로 저장해도 이미 있는 조치완료일을 빈칸으로 덮지 않음 (직접 지운 경우만 지움) */
+function insActKey_(r){ return [String(r.insDate||"").slice(0,10), insNormDraw_(r.draw), String(r.sn||"").replace(/\s+/g,""), Number(r.insCnt)||0].join("|"); }
+function insActKeepGet_(){ try{ return JSON.parse(localStorage.getItem("insActKeep")||"{}")||{}; }catch(_){ return {}; } }
+function insActKeepPut_(o){ try{ localStorage.setItem("insActKeep", JSON.stringify(o)); }catch(_){} }
+function insActOk_(d){ return /^(19|20)\d\d-\d\d-\d\d/.test(String(d||"")); }
+var __insActPushed={};
+function insActWatch_(){
+  var t=insType; if(INS_DAILY_TYPES.indexOf(t)<0) return;
+  var rows=(insState[t]&&insState[t].rows)||[], K=insActKeepGet_(), kt=K[t]=K[t]||{}, push=[], ch=false, B=__insBase[t]||{};
+  rows.forEach(function(r){ if(!r || !r._id || !insRowDefect_(t,r)) return;
+    var d=String(r.actDate||"").trim(), pk=t+"|"+r._id, prev="";
+    try{ if(B[r._id]) prev=String(JSON.parse(B[r._id]).actDate||"").trim(); }catch(_){}
+    if(d===prev){ delete __insActPushed[pk]; return; }
+    if(__insActPushed[pk]===d) return;
+    if(d && !insActOk_(d)) return;                       // 날짜를 치는 중(불완전)이면 기다림
+    if(!String(r.insDate||"").trim() || !String(r.draw||"").trim()) return;
+    __insActPushed[pk]=d;
+    if(d) kt[r._id]={ d:d, a:String(r.act||""), k:insActKey_(r), at:Date.now() }; else delete kt[r._id];
+    ch=true; push.push(r);
+  });
+  if(ch) insActKeepPut_(K);
+  if(push.length){ try{ insSheetUpsertRows_(t, push); }catch(_){}
+    insSetStatus("\u2705 조치완료일 "+push.length+"행 바로 공유됨 · 다른 칸은 \u2601 공유저장"); }
+}
 function insCloudSave(){
   var url=(typeof docmasterApiUrl==="function")?docmasterApiUrl():""; if(!url){ alert("백엔드 주소가 없습니다."); return; }
   var t=insType, label=insTypeLabel(t);
@@ -36832,6 +36869,7 @@ function insCloudSave(){
     });
     var merged=insDedup_(insEnsureIds_(localRows.concat(keep)));
     merged=merged.filter(function(r){ return !(r&&r._id&&insDeletedIds[r._id]); });
+    var __go=function(){
     try{ if(typeof insWriteTypeToSheet_==="function") insWriteTypeToSheet_(t, merged, __dirty); }catch(_){}   // [1단계] 구글시트 탭에 행 단위 기록 — [수정] 내가 바꾼 행만(합친 내용으로)
     var __pr=insPruneForBlob_(t, merged); merged=__pr.rows;   // [안정화] 묶음은 최근 45일 + 부적합 행만 (오래된 행은 구글시트 탭에 보관)
     insPersistDeleted_();
@@ -36853,6 +36891,16 @@ function insCloudSave(){
        try{ insSavedSigSet_(t); }catch(_){}   // [추가] 저장된 상태 기록(하루 재시작 점검용)
        setTimeout(function(){ try{ insDupRescan_(t, true); }catch(_){} }, 4000);   // [추가] 저장된 시트 기준으로 중복 다시 판정
      });
+    };
+    // [추가 2026-12-17] 내가 고친 미조치 부적합 행 — 그 사이 다른 PC가 시트에 조치완료일을 넣었으면 살려서 저장 (빈칸으로 덮지 않음)
+    var __base0=__insBase[t]||{}, __need=merged.filter(function(r){ if(!r || !r._id || !__dirty[r._id] || String(r.actDate||"").trim() || !insRowDefect_(t,r)) return false;
+      try{ if(__base0[r._id] && String(JSON.parse(__base0[r._id]).actDate||"").trim()) return false; }catch(_){} return true; });   // 내가 직접 지운 행은 제외
+    if(!__need.length) return __go();
+    return new Promise(function(done){ var fin=false, end=function(){ if(!fin){ fin=true; done(); } }; setTimeout(end, 8000);
+      insReadTypeFromSheet_(t, function(sr){ try{ var m={}; ((sr&&sr.all)||[]).forEach(function(x){ if(x && x._id && !x.__genId && String(x.actDate||"").trim()) m[x._id]=x; });
+        var n=0; __need.forEach(function(r){ var x=m[r._id]; if(!x) return; r.actDate=String(x.actDate).trim(); if(!String(r.act||"").trim() && x.act) r.act=x.act; n++; });
+        if(n) try{ console.log("[검사일보] 다른 PC 조치완료일 유지", n+"행"); }catch(_){} }catch(_){} end(); });
+    }).then(__go);
   }).catch(function(){ insSetStatus("["+label+"] 공유 저장 실패 — 네트워크 확인"); });
 }
 /* ===== [추가] 하루 1번 "저장 후 다시 시작" =====
@@ -40723,6 +40771,9 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
    수정할 때마다 맨 위에 한 줄(또는 새 REV) 추가 + QMS_BUILD·배지 번호 올림.
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
+  { rev:"10.25", date:"2026-12-17", items:[
+    ["검사 일보","조치완료일이 다시 비어 '이월'로 되살아나던 문제 수정 — 조치완료일을 넣으면 공유저장 전에도 그 행을 바로 구글시트에 기록 · 이 PC에서 넣은 날짜는 따로 기억해 다시 불러올 때 빠져 있으면 다시 채움 · 다른 PC가 옛 화면으로 저장해도 이미 있는 조치완료일을 빈칸으로 덮지 않음(직접 지운 경우만 지움)"]
+  ]},
   { rev:"10.25", date:"2026-12-16", items:[
     ["검사 일보","📏 AQL 샘플링 조건표 추가 — 로트 수량을 넣으면 시료 수·합격(Ac)/불합격(Re) 개수 표시 · 기준: 사내 QP-950(1~150개, 합/불 0/1) 또는 KS Q ISO 2859-1(검사수준 I·II·III, AQL 0.010~6.5, 보통검사 1회) · 해당 행 강조 · 🖨 인쇄 · 상단 버튼과 ⚙ 더보기에서 열기"],
     ["검사","사용하지 않던 '검사 기준표'(과거 기록으로 추정한 기능·BOLT·측정 3항목, 탭 버튼 없음) 코드 삭제 — 받아야 할 검사는 검사이력조회 MASTER로 일원화 · 화면 변화 없음"]
