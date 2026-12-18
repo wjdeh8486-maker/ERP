@@ -3449,6 +3449,7 @@ var QMS_GS_URL = "https://script.google.com/macros/s/AKfycbyGUt0yGmidzisFSPjwb2X
           <div style="margin-left:auto;display:flex;gap:6px;">
             <button type="button" onclick="pfFull_()" style="background:#fff;color:#1F2A44;border:1.5px solid #1F2A44;border-radius:8px;padding:6px 12px;font-weight:700;cursor:pointer;font-size:12px;">⛶ 발표 모드</button>
             <button type="button" onclick="pfPrint_()" style="background:#1F2A44;color:#fff;border:none;border-radius:8px;padding:6px 12px;font-weight:700;cursor:pointer;font-size:12px;">🖨 인쇄 (A4)</button>
+            <button type="button" onclick="pfXlsx_()" style="background:#1F2A44;color:#fff;border:none;border-radius:8px;padding:6px 12px;font-weight:700;cursor:pointer;font-size:12px;">📥 엑셀</button>
           </div>
         </div>
         <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;color:#5A6478;margin:6px 0 10px;">
@@ -5900,6 +5901,39 @@ function dupOrdAllocBuild_(){
 }
 function computeStockPreShip(r){
   if(typeof invData === "undefined") return 0;
+  var v=computeStockPreShipBase_(r);
+  // [추가 2026-12-18] 같이 선출고한 제품이 다른 ORDER NO.로 납품된 경우 (예: 26-624-7 수량 5·선출고 2 → 납품완료,
+  //   26-624-8 선출고 3) → 완료 건의 모자란 3개는 -8 선출고분이 쓰인 것 → -8 선출고 0 (다시 재고/생산으로 판정)
+  try{ var b=preShipBorrowBuild_(); if(b && b.out.has(r)) v=Math.max(0, v-b.out.get(r)); }catch(_){}
+  return v;
+}
+// 완료(납품완료) 건이 자기 선출고보다 많이 납품됐으면, 모자란 수량을 같은 기존도번·같은 고객사의 미완료 건 선출고에서 뺀다.
+//   · 완료 건은 선출고가 1개 이상 기록된 것만 (입출고 기록이 없는 옛날 건은 판단 안 함)
+//   · 먼저 같은 ORDER 묶음(26-624-*) → 그다음 최종납기 빠른 순
+//   · ↪ 전용으로 이미 등록한 수량은 선출고에 들어가 있으므로 두 번 빼지 않음
+var __psBorrow=null;
+function preShipBorrowBuild_(){
+  var md=(typeof mainData!=="undefined"&&mainData)||[];
+  var dvk=(typeof __dvAdj!=="undefined")?__dvAdj:null;
+  if(__psBorrow && __psBorrow.md===md && __psBorrow.inv===stockPreShipMap && __psBorrow.dv===dvk) return __psBorrow;
+  var out=new WeakMap(), from=new WeakMap(), G={};
+  var base=function(o){ return String(o||"").trim().toUpperCase().replace(/-\d+$/,""); };
+  md.forEach(function(r){ var q=Number(r.qty)||0; if(q<=0) return; var d=String(r.oldDrawingNo||"").trim().toUpperCase(); if(!d) return;
+    var k=d+"|"+String(r.customer||"").trim(); (G[k]=G[k]||[]).push({ r:r, q:q, v:computeStockPreShipBase_(r), done:r.shipped==="납품완료" }); });
+  Object.keys(G).forEach(function(k){ var L=G[k];
+    var open=L.filter(function(e){ return !e.done && e.v>0; }); if(!open.length) return;
+    L.forEach(function(c){ if(!c.done || c.v<=0 || c.q<=c.v) return; var need=c.q-c.v, cb=base(c.r.orderNo);
+      open.slice().sort(function(a,b){ return ((base(b.r.orderNo)===cb)-(base(a.r.orderNo)===cb)) || String(a.r.dueDate||"9999").localeCompare(String(b.r.dueDate||"9999")); })
+        .forEach(function(o){ if(need<=0) return; var left=o.v-(out.get(o.r)||0); if(left<=0) return; var t=Math.min(left, need); need-=t;
+          out.set(o.r, (out.get(o.r)||0)+t); var a=from.get(o.r)||[]; a.push({ no:c.r.orderNo, q:t }); from.set(o.r, a); }); }); });
+  __psBorrow={ md:md, inv:stockPreShipMap, dv:dvk, out:out, from:from };
+  return __psBorrow;
+}
+// MAIN 선출고 칸 표시: 다른 ORDER NO. 납품에 쓰인 선출고는 작게 표시
+function preShipBorrowTag_(r){ try{ var b=preShipBorrowBuild_(); var a=b&&b.from.get(r); if(!a||!a.length) return "";
+  var t=a.map(function(x){ return x.q+"개 → "+x.no+" 납품"; }).join(", ");
+  return '<div title="같이 선출고한 제품이 다른 ORDER NO.로 납품됨 → 이 건 선출고에서 뺌" style="font-size:10.5px;color:#B54708;white-space:nowrap;">↪ '+t+'</div>'; }catch(_){ return ""; } }
+function computeStockPreShipBase_(r){
   rebuildStockPreShipMapIfNeeded();
   var v=0; try{ dupOrdAllocBuild_(); if(__dupOrdAlloc && __dupOrdAlloc.has(r)) v=__dupOrdAlloc.get(r); else v=stockPreShipMap[r.orderNo] || 0; }catch(_){ v=stockPreShipMap[r.orderNo] || 0; }
   // [추가] ↪ 전용: 이 ORDER NO.로 출고 잡힌 수량 중 다른 관리번호로 돌려 출하한 만큼 뺌 → 남은 수량은 다시 생산/재고로 (MAIN·요약 등 모든 상태 계산에 적용)
@@ -5975,7 +6009,7 @@ function mainRenderTable(data){
       <td class="${wMeasure>0?'cell-wait-hi':''}">${wMeasure}</td>
       <td class="${wClean>0?'cell-wait-hi':''}">${wClean}</td>
       <td class="${wVision>0?'cell-wait-hi':''}">${wVision}</td>
-      <td style="color:var(--text);font-style:normal;font-weight:400;">${computeStockPreShip(r)}</td>
+      <td style="color:var(--text);font-style:normal;font-weight:400;">${computeStockPreShip(r)}${(typeof preShipBorrowTag_==="function")?preShipBorrowTag_(r):''}</td>
     </tr>`;
   }).join("");
   tbody.innerHTML = rowsHtml + (__mainOver ? ('<tr><td colspan="40" style="text-align:center;color:#B0662A;background:#FFF6EC;padding:10px;font-weight:700;">앞 '+__mainCap+'행만 표시 · 전체 '+data.length+'행 — 검색/필터로 좁혀서 보세요</td></tr>') : '');
@@ -9911,9 +9945,9 @@ var PF_D={
     rec:["검사일보 → 출하검사 · '검사_출하' 탭 (출고NO)"],
     act:["출하 게이트: 도번/S/N 입력 시 수입·측정 이력 누락 ⛔ 표시","PIN 압입 미체크 경고"] },
   m11:{ t:"LOT 출하판정", doc:"QP-1010 / QI-1010-02", go:{view:"shipjudge"},
-    std:["부적합 LOT는 출하정지(HOLD)","범위: 전체(PROJECT/도번) / 부분(S/N·수량)"],
-    ins:["출하 대상 LOT의 정지 여부 확인"],
-    rec:["LOT 출하판정 → 출하정지 등록·해제 이력 (정지·해제 담당 기록)"],
+    std:["부적합 LOT는 출하정지(HOLD)","발생 경로: ① 사내 검사(수입·공정·출하) 불합격 ② 고객사 부적합(클레임) 발생 → 같은 LOT(도번·PROJECT·생산 LOT) 재고·출하 대기분도 즉시 정지","범위: 전체(PROJECT/도번) / 부분(S/N·수량)"],
+    ins:["출하 대상 LOT의 정지 여부 확인","정지 LOT 재검사(전수 선별) 후 합격분만 해제"],
+    rec:["LOT 출하판정 → 출하정지 등록·해제 이력 (정지·해제 담당 기록)","고객 부적합 건은 고객부적합관리 건과 연결(일자·고객·도번)"],
     act:["정지 중 선출고·재고사용·분출 자동 차단","해제 시 재검사·선별·특채 처리내용 기록"] },
   m12:{ t:"납품 · 출하", doc:"QI-880-03", go:{view:"insplist"},
     std:["납기·수량 기준 출하"],
@@ -9959,7 +9993,7 @@ var PF_D={
     std:["QP-920 고객만족 · QP-1020 시정조치 절차"],
     ins:["클레임 내용·수량·도번 확인, CTQ 등급 분류"],
     rec:["고객부적합관리 (고객부적합Master) + 첨부"],
-    act:["필요 시 재고·출하 대기분 LOT 출하정지","원인분석·NCR로 이관"] }
+    act:["같은 LOT 재고·출하 대기분 즉시 LOT 출하정지 → 재검사(전수 선별) 후 해제","원인분석·NCR로 이관"] }
 };
 var PF_ORDER=["m1","m2","m3","m4","m5","m6","m7","m8","m9","m10","m11","m12","r1","r2","r3","r4","r5","r6","r7","c1"];
 var PF_STYLE={ box:{f:"#EAF2FB",s:"#0B5CAB"}, chk:{f:"#E9F6EE",s:"#1E7A46"}, nc:{f:"#FDECEC",s:"#C0392B"}, ca:{f:"#F4ECF8",s:"#7A3E9A"}, cl:{f:"#FFF4E0",s:"#C77700"} };
@@ -10031,6 +10065,7 @@ function pfSvg_(){
   // 클레임
   o.push(line('425,920 700,920',"#C77700","pf-aO")); o.push(lab(560,912,"고객 사용 중 문제 발생","#C77700"));
   o.push(line('960,920 1045,920 1045,570 960,570',"#C77700","pf-aO"));
+  o.push(line('720,896 720,858 364,858',"#C77700","pf-aO",true)); o.push(lab(728,872,"고객 부적합 → 같은 LOT 출하정지·재검사","#C77700","start"));
   // 피드백 (기준·문서 개정)
   o.push(line('960,810 1085,810 1085,125 425,125',"#7A3E9A","pf-aP",true));
   o.push(lab(760,117,"재발방지 → 검사기준 · QC공정도 · 문서 개정 반영","#7A3E9A"));
@@ -10064,8 +10099,8 @@ function pfDetailHtml_(k){
 function pfTableHtml_(){
   var E=pfEsc_, td='style="border:1px solid #D6DEE8;padding:6px 8px;vertical-align:top;font-size:12px;line-height:1.5;"';
   var li=function(a){ return a.map(function(x){ return "· "+E(x); }).join("<br>"); };
-  var h='<table style="width:100%;border-collapse:collapse;min-width:820px;"><thead><tr style="background:#1F2A44;color:#fff;">'
-    +['단계','기준 (근거문서)','검사·확인','기록·저장 위치','처리·관리'].map(function(t){ return '<th style="border:1px solid #1F2A44;padding:7px 8px;font-size:12px;text-align:left;">'+t+'</th>'; }).join("")+'</tr></thead><tbody>';
+  var h='<table style="width:100%;border-collapse:collapse;min-width:820px;"><thead><tr style="background:#344054;color:#fff;">'
+    +['단계','기준 (근거문서)','검사·확인','기록·저장 위치','처리·관리'].map(function(t){ return '<th style="border:1px solid #344054;background:#344054;color:#fff;padding:7px 8px;font-size:12px;text-align:center;-webkit-print-color-adjust:exact;print-color-adjust:exact;">'+t+'</th>'; }).join("")+'</tr></thead><tbody>';
   PF_ORDER.forEach(function(k,i){ var d=PF_D[k]; var grp=k.charAt(0);
     var bg=grp==="m"?(i%2?"#F7F9FC":"#fff"):(grp==="c"?"#FFFAF0":(k==="r1"||k==="r2"||k==="r3"?"#FDF5F5":"#FAF6FC"));
     h+='<tr data-pfk="'+k+'" style="background:'+bg+';"><td '+td+'><b>'+E(d.t)+'</b></td><td '+td+'>'+li(d.std)+'<div style="color:#8A93A6;font-size:11px;margin-top:3px;">📄 '+E(d.doc)+'</div></td><td '+td+'>'+li(d.ins)+'</td><td '+td+'>'+li(d.rec)+'</td><td '+td+'>'+li(d.act)+'</td></tr>'; });
@@ -10088,10 +10123,38 @@ function pfGo_(k){ var d=PF_D[k]; if(!d||!d.go) return;
 function pfPrint_(){
   var sel=__pfSel; __pfSel=""; var svg=pfSvg_(); __pfSel=sel;
   var w=qmsPrintWin_(); if(!w){ alert("팝업이 차단되어 인쇄 창을 열 수 없습니다."); return; }
-  w.document.write('<html><head><meta charset="UTF-8"><title>NTL 품질 프로세스 흐름도</title><style>body{font-family:Pretendard,"Malgun Gothic",sans-serif;margin:14px;color:#1F2A44;}h2{margin:0 0 4px;}.pg{page-break-after:always;}@page{size:A4 portrait;margin:10mm;}table{min-width:0 !important;}</style></head><body>'
+  w.document.write('<html><head><meta charset="UTF-8"><title>NTL 품질 프로세스 흐름도</title><style>body{font-family:Pretendard,"Malgun Gothic",sans-serif;margin:14px;color:#1F2A44;}h2{margin:0 0 4px;}.pg{page-break-after:always;}@page{size:A4 portrait;margin:10mm;}table{min-width:0 !important;}*{-webkit-print-color-adjust:exact;print-color-adjust:exact;}</style></head><body>'
     +'<div class="pg"><h2>NTL 품질 프로세스 흐름도</h2><div style="font-size:12px;color:#7A8598;margin-bottom:8px;">발주 → 입고 → 생산·검사 → 출하 → 고객 클레임 → 시정조치 · 사후관리 &nbsp;|&nbsp; 💾 = 기록·저장 위치</div>'+svg+'</div>'
     +'<h2 style="margin-top:6px;">단계별 기준 · 검사 · 기록 · 처리</h2>'+pfTableHtml_()+'</body></html>');
   w.document.close(); setTimeout(function(){ try{ w.focus(); w.print(); }catch(_){} },400);
+}
+// 📥 엑셀 — 단계별 기준·검사·기록·처리 표 (다른 엑셀과 같은 머리글 색 344054, 구간별 바탕색은 화면과 동일)
+function pfXlsx_(){
+  if(typeof XLSX==="undefined"){ alert("엑셀 모듈을 불러오는 중입니다. 잠시 후 다시 눌러 주세요."); return; }
+  var J=function(a){ return (a||[]).map(function(x){ return "· "+x; }).join("\n"); };
+  var aoa=[["NTL 품질 프로세스 흐름도 — 단계별 기준 · 검사 · 기록 · 처리"],
+           ["발주 → 입고 → 생산·검사 → 출하 → 고객 클레임 → 시정조치 · 사후관리   (출력일 "+new Date().toISOString().slice(0,10)+")"],
+           ["단계","기준","근거문서","검사·확인","기록·저장 위치","처리·관리"]];
+  var bgs=[];
+  PF_ORDER.forEach(function(k,i){ var d=PF_D[k]; if(!d) return; var g=k.charAt(0);
+    bgs.push(g==="m"?(i%2?"F7F9FC":"FFFFFF"):(g==="c"?"FFFAF0":(k==="r1"||k==="r2"||k==="r3"?"FDF5F5":"FAF6FC")));
+    aoa.push([d.t, J(d.std), d.doc||"", J(d.ins), J(d.rec), J(d.act)]); });
+  var ws=XLSX.utils.aoa_to_sheet(aoa);
+  ws["!merges"]=[{ s:{r:0,c:0}, e:{r:0,c:5} }, { s:{r:1,c:0}, e:{r:1,c:5} }];
+  ws["!cols"]=[{wch:20},{wch:42},{wch:18},{wch:36},{wch:40},{wch:42}];
+  styleAoaSheet(ws, { titleRows:[0], headerRows:[2] });
+  var thin={ style:"thin", color:{ rgb:"C7CDD8" } }, bd={ top:thin, bottom:thin, left:thin, right:thin };
+  var c1=ws["A2"]; if(c1) c1.s={ font:{ name:"맑은 고딕", sz:9, color:{ rgb:"667085" } }, alignment:{ horizontal:"center" } };
+  var rows=[{hpt:24},{hpt:16},{hpt:22}];
+  for(var r=3;r<aoa.length;r++){ var mx=1;
+    for(var c=0;c<6;c++){ var a=XLSX.utils.encode_cell({ r:r, c:c }), cell=ws[a]; if(!cell) cell=ws[a]={ t:"s", v:"" };
+      mx=Math.max(mx, String(cell.v||"").split("\n").reduce(function(n,line){ return n+Math.max(1, Math.ceil(line.replace(/[^\x00-\xff]/g,"xx").length/((ws["!cols"][c].wch||20)-1))); }, 0));
+      cell.s={ font:{ name:"맑은 고딕", sz:10, bold:c===0, color:{ rgb:"1A1E27" } }, fill:{ patternType:"solid", fgColor:{ rgb:bgs[r-3] } },
+               alignment:{ horizontal:(c===0||c===2)?"center":"left", vertical:"center", wrapText:true }, border:bd }; }
+    rows[r]={ hpt:Math.max(22, mx*15+6) }; }
+  ws["!rows"]=rows;
+  var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "품질 프로세스 흐름도");
+  XLSX.writeFile(wb, "품질프로세스흐름도_"+new Date().toISOString().slice(0,10)+".xlsx");
 }
 function pfFull_(){
   var el=document.getElementById("pf-wrap"); if(!el) return;
@@ -41194,6 +41257,9 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
   { rev:"10.25", date:"2026-12-18", items:[
+    ["MAIN","선출고가 다른 ORDER NO.로 납품된 경우 자동 반영 — 납품완료 건이 자기 선출고보다 많이 납품됐으면 모자란 수량을 같은 기존도번·고객사의 미완료 건 선출고에서 뺌 (같은 ORDER 묶음 먼저, 다음 최종납기 순) · 예: 26-624-7(수량5·선출고2 완료) → 26-624-8 선출고 3→0, '출고' 대신 재고/생산 판정 · 선출고 칸에 '↪ 3개 → 26-624-7 납품' 표시"],
+    ["품질 프로세스 흐름도","📥 엑셀 추가 (단계별 기준·근거문서·검사·기록·처리, 머리글 344054·구간별 바탕색 화면과 동일) · 표 머리글 색 #344054로 통일, 인쇄 때도 색 유지"],
+    ["품질 프로세스 흐름도","LOT 출하판정: 출하정지 발생 경로에 '고객사 부적합(클레임)' 추가 — 같은 LOT 재고·출하 대기분 즉시 정지 → 재검사(전수 선별) 후 해제 · 고객 클레임 접수 → LOT 출하판정 점선 화살표 추가"],
     ["거래처 관리","편차 계산에 쓴 값 표시 — 표: 두 번째로 큰 값 [2nd] 파랑 테두리, 최솟값 [MIN] 초록 테두리, 뺀 최댓값 [제외] 회색 줄긋기 · 엑셀도 같은 색 테두리·줄긋기 + 설명 한 줄"],
     ["거래처 관리","검색창 폭 줄이고 옆에 자재비·외주업체비·후처리(세정) 편차 3개 표시 — 편차 = 두 번째로 큰 값 − 최솟값(0원 제외, 검색 결과 기준) · 엑셀 아래에도 편차 3줄"],
     ["거래처 관리","기존도번 앞에 발주일자 열 추가 · 📥 엑셀 다운로드 추가 (화면 검색 결과 그대로, 머리글 색·오름 빨강/내림 노랑 표시 동일)"],
