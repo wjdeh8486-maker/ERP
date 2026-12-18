@@ -2419,7 +2419,7 @@ var QMS_GS_URL = "https://script.google.com/macros/s/AKfycbyGUt0yGmidzisFSPjwb2X
     </div><!-- /summary-reportModal -->
     <div class="view" id="view-main">
       <div id="main-holdBanner" style="display:none;background:#FDECEC;border:1px solid #F0C9C4;border-radius:12px;padding:11px 16px;margin-bottom:12px;cursor:pointer;" onclick="var n=document.querySelector('.nav-item[data-view=&quot;shipjudge&quot;]'); if(n) n.click();">
-        <span style="font-weight:800;color:#C0392B;">🔴 출하정지 <span id="main-holdCount">0</span>건</span>
+        <span style="font-weight:800;color:#C0392B;">🔴 출하정지 <span id="main-holdCount">0건</span></span>
         <span id="main-holdList" style="font-size:12px;color:#8A1F1F;margin-left:8px;"></span>
         <span style="float:right;font-size:12px;color:#C0392B;font-weight:700;">관리 ▸</span>
       </div>
@@ -3488,6 +3488,7 @@ var QMS_GS_URL = "https://script.google.com/macros/s/AKfycbyGUt0yGmidzisFSPjwb2X
           <label style="font-size:11px;color:#5A6478;font-weight:700;display:flex;flex-direction:column;gap:2px;">S/N<input id="hold-sn" type="text" style="padding:6px 8px;border:1px solid #D6DEE8;border-radius:7px;font-size:12.5px;box-sizing:border-box;min-width:120px;"></label>
           <label style="font-size:11px;color:#5A6478;font-weight:700;display:flex;flex-direction:column;gap:2px;">담당자<input id="hold-by" type="text" style="padding:6px 8px;border:1px solid #D6DEE8;border-radius:7px;font-size:12.5px;box-sizing:border-box;width:100px;"></label>
           <label style="font-size:11px;color:#5A6478;font-weight:700;display:flex;flex-direction:column;gap:2px;">정지 담당<select id="hold-side" style="padding:6px 8px;border:1px solid #D6DEE8;border-radius:7px;font-size:12.5px;box-sizing:border-box;"><option>품질담당</option><option>고객사</option></select></label>
+          <label style="font-size:11px;color:#5A6478;font-weight:700;display:flex;flex-direction:column;gap:2px;">구분<select id="hold-kind" title="부적합 = 품질 문제로 정지 / 할당 = 사급 소재 미할당으로 정지" style="padding:6px 8px;border:1px solid #D6DEE8;border-radius:7px;font-size:12.5px;box-sizing:border-box;font-weight:700;"><option value="부적합">🔴 부적합</option><option value="할당">🧱 할당</option></select></label>
           <label style="font-size:11px;color:#5A6478;font-weight:700;display:flex;flex-direction:column;gap:2px;flex:1;min-width:180px;">정지 사유<input id="hold-reason" type="text" placeholder="부적합·고객요청 등" onkeydown="if(event.key==='Enter')holdAdd_()" style="padding:6px 8px;border:1px solid #D6DEE8;border-radius:7px;font-size:12.5px;box-sizing:border-box;"></label>
           <label title="정지 사유 관련 사진·PDF (여러 개 가능 · 10MB 이하) — 끌어 놓기·붙여넣기(Ctrl+V)도 됩니다" style="font-size:12.5px;font-weight:700;color:#1F2A44;background:#fff;border:1px dashed #98A2B3;border-radius:8px;padding:8px 12px;cursor:pointer;white-space:nowrap;">📎 사진·PDF<input id="hold-files" type="file" multiple accept="image/*,application/pdf" onchange="holdFilesPick_(this.files); this.value='';" style="display:none;"></label>
           <button type="button" onclick="holdAdd_()" style="background:#C0392B;color:#fff;border:none;border-radius:8px;padding:9px 16px;font-weight:700;cursor:pointer;">🔴 출하정지 등록</button>
@@ -9418,7 +9419,7 @@ function holdAdd_(){
   var g=function(id){ return String((document.getElementById(id)||{}).value||"").trim(); };
   var __ord=g("hold-ord"), tg=g("hold-target")||__ord; if(!tg){ alert("정지할 대상(ORDER/PROJECT/도번) 또는 관리번호를 입력하세요."); return; }
   var __sn=g("hold-sn");
-  var __nh={ id:"H"+Date.now()+Math.floor(Math.random()*1000), target:tg, ordNo:__ord, reason:g("hold-reason"), holdDate:g("hold-date")||holdToday_(), qty:g("hold-qty"), sn:__sn, by:g("hold-by")||holdWho_(), side:g("hold-side")||"품질담당", scope:(__sn?"부분":"전체"), status:"정지", files:[] };
+  var __nh={ id:"H"+Date.now()+Math.floor(Math.random()*1000), target:tg, ordNo:__ord, kind:(g("hold-kind")==="할당"?"할당":"부적합"), reason:g("hold-reason"), holdDate:g("hold-date")||holdToday_(), qty:g("hold-qty"), sn:__sn, by:g("hold-by")||holdWho_(), side:g("hold-side")||"품질담당", scope:(__sn?"부분":"전체"), status:"정지", files:[] };
   __holdLog.push(__nh);
   holdSave_();
   var __pf=__holdPend.slice(); __holdPend=[]; holdPendDraw_(); if(__pf.length) holdUpload_(__nh.id, __pf, "정지");
@@ -9484,25 +9485,38 @@ function holdFilesCell_(h){ var fs=h.files||[], up=__holdUp[h.id]||0;
     var its=(e.clipboardData&&e.clipboardData.items)||[], fs=[]; for(var i=0;i<its.length;i++){ if(its[i].kind==="file"){ var f=its[i].getAsFile(); if(f) fs.push(f.name?f:new File([f], "붙여넣은사진_"+Date.now()+".png", { type:f.type })); } }
     if(fs.length){ e.preventDefault(); holdFilesPick_(fs); } }); }catch(_){} });
 function holdDelete_(id){ if(!confirm("이 정지 기록을 완전히 삭제할까요?")) return; __holdDel[id]=1; __holdLog=__holdLog.filter(function(h){ return h.id!==id; }); holdSave_(); renderHold_(); if(typeof mainHoldBanner_==="function") mainHoldBanner_(); }
+// [추가 2026-12-18] 출하정지 구분 — 할당(사급 소재 미할당) / 부적합(품질). 예전 기록: 자동(소재)·사유에 '할당' → 할당, 나머지 → 부적합
+function holdKind_(h){ var k=h&&h.kind; if(k==="할당"||k==="부적합") return k; return (h && (h.auto==="sm" || /할당/.test(String(h.reason||""))))?"할당":"부적합"; }
+function holdKindBadge_(h, click){ var k=holdKind_(h), a=(k==="할당"); return '<span'+(click?' onclick="holdKindToggle_(\''+h.id+'\')" title="누르면 구분 바꾸기 (부적합 ↔ 할당)"':'')+' style="background:'+(a?'#FFF4E5':'#FDECEC')+';color:'+(a?'#B54708':'#B42318')+';border:1px solid '+(a?'#FEC84B':'#F4A9A0')+';border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;white-space:nowrap;'+(click?'cursor:pointer;':'')+'">'+(a?'🧱 할당':'🔴 부적합')+'</span>'; }
+function holdKindToggle_(id){ var h=__holdLog.filter(function(x){ return x.id===id; })[0]; if(!h) return; var nk=holdKind_(h)==="할당"?"부적합":"할당";
+  if(!confirm("이 정지 건의 구분을 '"+holdKind_(h)+"' → '"+nk+"'(으)로 바꿀까요?\n\n"+(h.target||"")+" · "+(h.reason||""))) return; h.kind=nk; holdSave_(); renderHold_(); if(typeof mainHoldBanner_==="function") mainHoldBanner_(); }
+var __holdKindF="";   // 목록 거르기: "" 전체 / 부적합 / 할당
+function holdKindCnt_(list){ var c={ "부적합":0, "할당":0 }; list.forEach(function(h){ c[holdKind_(h)]++; }); return c; }
+function holdKindSumHtml_(){ var all=__holdLog, act=all.filter(function(h){ return h.status!=="해제"; }), yr=String(holdToday_()).slice(0,4), ylist=all.filter(function(h){ return String(h.holdDate||"").slice(0,4)===yr; });
+  var A=holdKindCnt_(act), Y=holdKindCnt_(ylist), T=holdKindCnt_(all);
+  var chip=function(k, lab, n){ var on=(__holdKindF===k), col=k==="할당"?"#B54708":(k==="부적합"?"#B42318":"#1F2A44"); return '<button type="button" onclick="__holdKindF=\''+k+'\';renderHold_();" style="border:1px solid '+(on?col:'#D6DEE8')+';background:'+(on?col:'#fff')+';color:'+(on?'#fff':col)+';border-radius:999px;padding:4px 12px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;">'+lab+' <span style="opacity:.85;">'+n+'</span></button>'; };
+  var cell=function(t, c){ return '<div style="background:#fff;border:1px solid #E6EBF2;border-radius:10px;padding:7px 12px;min-width:150px;flex:1;"><div style="font-size:11px;color:#667085;font-weight:700;margin-bottom:2px;">'+t+'</div><div style="font-size:13px;white-space:nowrap;"><b style="color:#B42318;">🔴 부적합 '+c["부적합"]+'</b> <span style="color:#98A2B3;">·</span> <b style="color:#B54708;">🧱 할당 '+c["할당"]+'</b></div></div>'; };
+  return '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">'+cell("지금 정지 중", A)+cell(yr+"년 정지 (해제 포함)", Y)+cell("누적 전체", T)+'</div>'
+    +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px;"><span style="font-size:12px;color:#667085;font-weight:700;">구분 보기</span>'+chip("", "전체", all.length)+chip("부적합", "🔴 부적합", T["부적합"])+chip("할당", "🧱 할당", T["할당"])+'<span style="font-size:11px;color:#98A2B3;">· 구분 표시를 누르면 바꿀 수 있습니다</span></div>'; }
 function holdSideBadge_(side){ var s=side||"품질담당"; var c=(s==="고객사")?"#0B5CAB":"#5A3E7A"; var bg=(s==="고객사")?"#E7F0FA":"#EFEAF7"; return '<span style="background:'+bg+';color:'+c+';border-radius:5px;padding:1px 7px;font-size:11px;font-weight:700;white-space:nowrap;">'+holdEsc_(s)+'</span>'; }
 function holdScopeBadge_(sc){ var s=sc||"전체"; var c=(s==="부분")?"#B0662A":"#C0392B"; var bg=(s==="부분")?"#FFF3E6":"#FDECEC"; return '<span style="background:'+bg+';color:'+c+';border-radius:5px;padding:1px 7px;font-size:11px;font-weight:800;white-space:nowrap;">'+s+'</span>'; }
 function holdFocusHtml_(){
-  var cnt={}; __holdLog.forEach(function(h){ var k=String(h.target||"").trim().toUpperCase(); if(!k) return; if(!cnt[k]) cnt[k]={n:0,last:""}; cnt[k].n++; if(String(h.holdDate)>cnt[k].last) cnt[k].last=h.holdDate; });
+  var cnt={}; __holdLog.forEach(function(h){ if(holdKind_(h)!=="부적합") return; var k=String(h.target||"").trim().toUpperCase(); if(!k) return; if(!cnt[k]) cnt[k]={n:0,last:""}; cnt[k].n++; if(String(h.holdDate)>cnt[k].last) cnt[k].last=h.holdDate; });
   var arr=Object.keys(cnt).map(function(k){ return {t:k, n:cnt[k].n, last:cnt[k].last}; }).filter(function(x){ return x.n>=2; }).sort(function(a,b){ return b.n-a.n; });
   if(!arr.length) return "";
-  return '<div style="background:#FFF6EC;border:1px solid #F0D3A8;border-radius:10px;padding:10px 12px;margin-bottom:12px;"><div style="font-weight:800;color:#B0662A;margin-bottom:6px;">\u2B50 반복 정지 집중관리 <span style="font-size:11px;font-weight:400;color:#8A93A6;">(2회 이상 정지된 품목 — 근본대책 필요)</span></div><div style="display:flex;gap:6px;flex-wrap:wrap;">'
+  return '<div style="background:#FFF6EC;border:1px solid #F0D3A8;border-radius:10px;padding:10px 12px;margin-bottom:12px;"><div style="font-weight:800;color:#B0662A;margin-bottom:6px;">\u2B50 반복 정지 집중관리 <span style="font-size:11px;font-weight:400;color:#8A93A6;">(부적합으로 2회 이상 정지된 품목 — 근본대책 필요 · 할당 정지는 제외)</span></div><div style="display:flex;gap:6px;flex-wrap:wrap;">'
     +arr.map(function(x){ return '<span style="background:#fff;border:1px solid #EBD3B8;border-radius:8px;padding:4px 10px;font-size:12px;"><b style="color:#C0392B;">'+holdEsc_(x.t)+'</b> <span style="color:#B0662A;font-weight:800;">'+x.n+'회</span> <span style="color:#8A93A6;font-size:11px;">최근 '+holdEsc_(x.last)+'</span></span>'; }).join("")
     +'</div></div>';
 }
 function holdExcel_(){ if(typeof XLSX==="undefined"){ alert("엑셀 라이브러리 로딩 중입니다."); return; } if(!__holdLog.length){ alert("출하정지 이력이 없습니다."); return; }
-  var aoa=[["대상","관리번호","범위","사유","정지일","수량","S/N","정지담당","정지담당자","상태","해제일","해제담당","해제담당자","처리내용"]];
-  __holdLog.slice().sort(function(a,b){ return String(b.holdDate).localeCompare(String(a.holdDate)); }).forEach(function(h){ aoa.push([h.target||"",h.ordNo||"",h.scope||"전체",h.reason||"",h.holdDate||"",h.qty||"",h.sn||"",h.side||"",h.by||"",h.status||"",h.releaseDate||"",h.releaseSide||"",h.releaseBy||"",h.releaseNote||""]); });
+  var aoa=[["구분","대상","관리번호","범위","사유","정지일","수량","S/N","정지담당","정지담당자","상태","해제일","해제담당","해제담당자","처리내용"]];
+  __holdLog.slice().sort(function(a,b){ return String(b.holdDate).localeCompare(String(a.holdDate)); }).forEach(function(h){ aoa.push([holdKind_(h),h.target||"",h.ordNo||"",h.scope||"전체",h.reason||"",h.holdDate||"",h.qty||"",h.sn||"",h.side||"",h.by||"",h.status||"",h.releaseDate||"",h.releaseSide||"",h.releaseBy||"",h.releaseNote||""]); });
   var ws=XLSX.utils.aoa_to_sheet(aoa); var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,"출하정지이력"); XLSX.writeFile(wb,"출하정지이력_"+holdToday_()+".xlsx");
 }
 function holdPrint_(){ var E=holdEsc_; var arr=__holdLog.slice().sort(function(a,b){ return String(b.holdDate).localeCompare(String(a.holdDate)); });
-  var rows=arr.map(function(h){ return "<tr><td>"+E(h.target)+"</td><td>"+E(h.ordNo||"")+"</td><td style='text-align:center;'>"+E(h.scope||"전체")+"</td><td>"+E(h.reason)+"</td><td>"+E(h.holdDate)+"</td><td style='text-align:center;'>"+E(h.qty)+"</td><td>"+E(h.sn)+"</td><td style='text-align:center;'>"+E(h.side)+"</td><td style='text-align:center;color:"+(h.status==="해제"?"#1E7A46":"#C0392B")+";'>"+E(h.status)+"</td><td>"+E(h.releaseDate||"")+"</td><td style='text-align:center;'>"+E(h.releaseSide||"")+"</td><td>"+E(h.releaseNote||"")+"</td></tr>"; }).join("");
+  var __kc=holdKindCnt_(arr); var rows=arr.map(function(h){ return "<tr><td style='text-align:center;font-weight:700;color:"+(holdKind_(h)==="할당"?"#B54708":"#B42318")+";'>"+holdKind_(h)+"</td><td>"+E(h.target)+"</td><td>"+E(h.ordNo||"")+"</td><td style='text-align:center;'>"+E(h.scope||"전체")+"</td><td>"+E(h.reason)+"</td><td>"+E(h.holdDate)+"</td><td style='text-align:center;'>"+E(h.qty)+"</td><td>"+E(h.sn)+"</td><td style='text-align:center;'>"+E(h.side)+"</td><td style='text-align:center;color:"+(h.status==="해제"?"#1E7A46":"#C0392B")+";'>"+E(h.status)+"</td><td>"+E(h.releaseDate||"")+"</td><td style='text-align:center;'>"+E(h.releaseSide||"")+"</td><td>"+E(h.releaseNote||"")+"</td></tr>"; }).join("");
   var w=qmsPrintWin_(); if(!w){ alert("팝업이 차단되었습니다."); return; }
-  w.document.write('<html><head><title>LOT 출하정지 이력</title><meta charset="utf-8"><style>body{font-family:sans-serif;padding:20px;}table{border-collapse:collapse;width:100%;}th,td{border:1px solid #999;padding:5px 7px;font-size:11px;}th{background:#1F2A44;color:#fff;}h2{margin:0 0 4px;}</style></head><body><h2>\uD83D\uDD34 LOT 출하정지 이력</h2><div style="color:#666;font-size:12px;margin-bottom:10px;">출력일: '+holdToday_()+' · 총 '+arr.length+'건</div><table><thead><tr><th>대상</th><th>관리번호</th><th>범위</th><th>사유</th><th>정지일</th><th>수량</th><th>S/N</th><th>정지주체</th><th>상태</th><th>해제일</th><th>해제주체</th><th>처리내용</th></tr></thead><tbody>'+rows+'</tbody></table></body></html>');
+  w.document.write('<html><head><title>LOT 출하정지 이력</title><meta charset="utf-8"><style>body{font-family:sans-serif;padding:20px;}table{border-collapse:collapse;width:100%;}th,td{border:1px solid #999;padding:5px 7px;font-size:11px;}th{background:#1F2A44;color:#fff;}h2{margin:0 0 4px;}</style></head><body><h2>\uD83D\uDD34 LOT 출하정지 이력</h2><div style="color:#666;font-size:12px;margin-bottom:10px;">출력일: '+holdToday_()+' · 총 '+arr.length+'건 (부적합 '+__kc["부적합"]+' · 할당 '+__kc["할당"]+')</div><table><thead><tr><th>구분</th><th>대상</th><th>관리번호</th><th>범위</th><th>사유</th><th>정지일</th><th>수량</th><th>S/N</th><th>정지주체</th><th>상태</th><th>해제일</th><th>해제주체</th><th>처리내용</th></tr></thead><tbody>'+rows+'</tbody></table></body></html>');
   w.document.close(); setTimeout(function(){ try{ w.print(); }catch(e){} }, 400);
 }
 function mainHoldBanner_(){
@@ -9510,48 +9524,51 @@ function mainHoldBanner_(){
   var active=(typeof __holdLog!=="undefined"&&__holdLog)?__holdLog.filter(function(h){return h.status!=="해제";}):[];
   if(!active.length){ b.style.display="none"; return; }
   b.style.display="block";
-  var c=document.getElementById("main-holdCount"); if(c) c.textContent=active.length;
+  var c=document.getElementById("main-holdCount"); if(c){ var __kc=holdKindCnt_(active); c.textContent=active.length+"건 (부적합 "+__kc["부적합"]+" · 할당 "+__kc["할당"]+")"; }
   var l=document.getElementById("main-holdList"); if(l) l.textContent=active.slice(0,5).map(function(h){return h.target;}).join(", ")+(active.length>5?(" 외 "+(active.length-5)+"건"):"");
 }
 function renderHold_(){
   var body=document.getElementById("hold-body"); if(!body) return;
   var dt=document.getElementById("hold-date"); if(dt && !dt.value) dt.value=holdToday_();
   var td="padding:6px 8px;border:1px solid #E6EBF2;font-size:12px;";
-  var TH="padding:7px;border:1px solid #C9D3E0;background:#1F2A44;color:#fff;font-weight:700;white-space:nowrap;";
+  var TH="padding:7px;border:1px solid #C9D3E0;background:#1F2A44;color:#fff;font-weight:700;white-space:nowrap;position:sticky;top:0;z-index:2;";   // [수정 2026-12-18] 머리글 고정
   var E=holdEsc_;
-  var active=__holdLog.filter(function(h){ return h.status!=="해제"; }).sort(function(a,b){ return String(b.holdDate).localeCompare(String(a.holdDate)); });
-  var released=__holdLog.filter(function(h){ return h.status==="해제"; }).sort(function(a,b){ return String(b.releaseDate).localeCompare(String(a.releaseDate)); });
-  var actRows=active.length?active.map(function(h){ return '<tr style="background:#FDECEC;">'
-    +'<td style="'+td+'font-weight:700;color:#C0392B;">'+E(h.target)+(h.auto?'<div style="font-size:10.5px;color:#B54708;font-weight:700;">🤖 자동</div>':'')+'</td>'
+  var __kf=function(h){ return !__holdKindF || holdKind_(h)===__holdKindF; };
+  var active=__holdLog.filter(function(h){ return h.status!=="해제" && __kf(h); }).sort(function(a,b){ return String(b.holdDate).localeCompare(String(a.holdDate)); });
+  var released=__holdLog.filter(function(h){ return h.status==="해제" && __kf(h); }).sort(function(a,b){ return String(b.releaseDate).localeCompare(String(a.releaseDate)); });
+  var actRows=active.length?active.map(function(h){ return '<tr style="background:'+(holdKind_(h)==="할당"?'#FFF8EE':'#FDECEC')+';">'
+    +'<td style="'+td+'text-align:center;">'+holdKindBadge_(h, true)+'</td>'
+    +'<td style="'+td+'font-weight:700;color:#C0392B;white-space:nowrap;">'+E(h.target)+(h.auto?'<div style="font-size:10.5px;color:#B54708;font-weight:700;">🤖 자동</div>':'')+'</td>'
     +'<td style="'+td+'text-align:center;white-space:nowrap;font-weight:700;">'+E(h.ordNo||"")+'</td>'
     +'<td style="'+td+'text-align:center;">'+holdScopeBadge_(h.scope)+'</td>'
-    +'<td style="'+td+'">'+E(h.reason)+holdFilesCell_(h)+'</td>'
+    +'<td style="'+td+'white-space:nowrap;"><div style="display:flex;align-items:center;gap:6px;flex-wrap:nowrap;">'+E(h.reason)+holdFilesCell_(h).replace('class="sdl-files" style="','class="sdl-files" style="flex-wrap:nowrap;margin-top:0;')+'</div></td>'
     +'<td style="'+td+'text-align:center;white-space:nowrap;">'+E(h.holdDate)+'</td>'
-    +'<td style="'+td+'text-align:center;">'+E(h.qty)+'</td>'
-    +'<td style="'+td+'">'+E(h.sn)+'</td>'
+    +'<td style="'+td+'text-align:center;white-space:nowrap;">'+E(h.qty)+'</td>'
+    +'<td style="'+td+'white-space:nowrap;">'+E(h.sn)+'</td>'
     +'<td style="'+td+'text-align:center;">'+holdSideBadge_(h.side)+'</td>'
-    +'<td style="'+td+'text-align:center;">'+E(h.by)+'</td>'
-    +'<td style="'+td+'text-align:center;"><button type="button" onclick="holdRelease_(\''+h.id+'\')" style="background:#1D6F42;color:#fff;border:none;border-radius:6px;padding:3px 10px;font-size:11px;cursor:pointer;">\u2705 해제</button></td></tr>'; }).join(""):'<tr><td colspan="10" style="text-align:center;color:#B9C2D6;padding:12px;">현재 출하정지 중인 항목 없음</td></tr>';
+    +'<td style="'+td+'text-align:center;white-space:nowrap;">'+E(h.by)+'</td>'
+    +'<td style="'+td+'text-align:center;"><button type="button" onclick="holdRelease_(\''+h.id+'\')" style="background:#1D6F42;color:#fff;border:none;border-radius:6px;padding:3px 10px;font-size:11px;cursor:pointer;white-space:nowrap;">\u2705 해제</button></td></tr>'; }).join(""):'<tr><td colspan="11" style="text-align:center;color:#B9C2D6;padding:12px;">현재 출하정지 중인 항목 없음</td></tr>';
   var relRows=released.slice(0,100).map(function(h){ return '<tr>'
-    +'<td style="'+td+'">'+E(h.target)+(h.auto?'<div style="font-size:10.5px;color:#B54708;">🤖 자동</div>':'')+'</td>'
+    +'<td style="'+td+'text-align:center;">'+holdKindBadge_(h, true)+'</td>'
+    +'<td style="'+td+'white-space:nowrap;">'+E(h.target)+(h.auto?'<div style="font-size:10.5px;color:#B54708;">🤖 자동</div>':'')+'</td>'
     +'<td style="'+td+'text-align:center;white-space:nowrap;">'+E(h.ordNo||"")+'</td>'
     +'<td style="'+td+'text-align:center;">'+holdScopeBadge_(h.scope)+'</td>'
-    +'<td style="'+td+'">'+E(h.reason)+holdFilesCell_(h)+'</td>'
+    +'<td style="'+td+'white-space:nowrap;"><div style="display:flex;align-items:center;gap:6px;flex-wrap:nowrap;">'+E(h.reason)+holdFilesCell_(h).replace('class="sdl-files" style="','class="sdl-files" style="flex-wrap:nowrap;margin-top:0;')+'</div></td>'
     +'<td style="'+td+'text-align:center;white-space:nowrap;">'+E(h.holdDate)+'</td>'
     +'<td style="'+td+'text-align:center;">'+holdSideBadge_(h.side)+'</td>'
     +'<td style="'+td+'text-align:center;white-space:nowrap;color:#1E7A46;">'+E(h.releaseDate)+'</td>'
     +'<td style="'+td+'text-align:center;">'+holdSideBadge_(h.releaseSide)+'</td>'
-    +'<td style="'+td+'">'+E(h.releaseNote||"")+'</td>'
+    +'<td style="'+td+'white-space:nowrap;">'+E(h.releaseNote||"")+'</td>'
     +'<td style="'+td+'text-align:center;"><span onclick="holdDelete_(\''+h.id+'\')" style="color:#B02A2A;cursor:pointer;font-weight:700;">\u2715</span></td></tr>'; }).join("");
-  body.innerHTML=holdFocusHtml_()
-    +'<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;"><div style="font-weight:800;color:#C0392B;">\uD83D\uDD34 출하정지 중 <span style="color:#8A93A6;font-size:12px;font-weight:400;">('+active.length+'건)</span></div>'
+  body.innerHTML=holdKindSumHtml_()   /* [수정 2026-12-18] 반복 정지 집중관리 배너 숨김 (holdFocusHtml_ 함수는 남겨 둠) */
+    +'<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;"><div style="font-weight:800;color:#C0392B;">\uD83D\uDD34 출하정지 중 <span style="color:#8A93A6;font-size:12px;font-weight:400;">('+active.length+'건'+(__holdKindF?' · '+__holdKindF+'만':'')+')</span></div>'
     +'<button type="button" onclick="holdExcel_()" style="background:#1D6F42;color:#fff;border:none;border-radius:7px;padding:4px 11px;font-size:12px;font-weight:700;cursor:pointer;">\uD83D\uDCCA 엑셀</button>'
     +'<button type="button" onclick="holdPrint_()" style="background:#475569;color:#fff;border:none;border-radius:7px;padding:4px 11px;font-size:12px;font-weight:700;cursor:pointer;">\uD83D\uDDA8 인쇄</button></div>'
-    +'<div style="overflow:auto;"><table style="border-collapse:collapse;width:100%;min-width:720px;margin-bottom:14px;"><thead><tr>'
-    +['대상','관리번호','범위','사유','정지일','수량','S/N','정지담당','담당자','해제'].map(function(x){return '<th style="'+TH+'">'+x+'</th>';}).join("")+'</tr></thead><tbody>'+actRows+'</tbody></table></div>'
+    +'<div style="overflow:auto;max-height:min(60vh,520px);margin-bottom:14px;"><table style="border-collapse:collapse;width:100%;min-width:960px;"><thead><tr>'
+    +['구분','대상','관리번호','범위','사유','정지일','수량','S/N','정지담당','담당자','해제'].map(function(x){return '<th style="'+TH+'">'+x+'</th>';}).join("")+'</tr></thead><tbody>'+actRows+'</tbody></table></div>'
     +'<div style="font-weight:700;color:#1F2A44;margin-bottom:6px;">해제 이력 <span style="color:#8A93A6;font-size:12px;font-weight:400;">('+released.length+'건 누적)</span></div>'
-    +'<div style="overflow:auto;max-height:280px;"><table style="border-collapse:collapse;width:100%;min-width:720px;"><thead><tr>'
-    +['대상','관리번호','범위','사유','정지일','정지담당','해제일','해제담당','처리내용','삭제'].map(function(x){return '<th style="'+TH+'">'+x+'</th>';}).join("")+'</tr></thead><tbody>'+(relRows||'<tr><td colspan="10" style="text-align:center;color:#B9C2D6;padding:12px;">해제 이력 없음</td></tr>')+'</tbody></table></div>';
+    +'<div style="overflow:auto;max-height:280px;"><table style="border-collapse:collapse;width:100%;min-width:960px;"><thead><tr>'
+    +['구분','대상','관리번호','범위','사유','정지일','정지담당','해제일','해제담당','처리내용','삭제'].map(function(x){return '<th style="'+TH+'">'+x+'</th>';}).join("")+'</tr></thead><tbody>'+(relRows||'<tr><td colspan="11" style="text-align:center;color:#B9C2D6;padding:12px;">해제 이력 없음</td></tr>')+'</tbody></table></div>';
 }
 
 /* ========================= 📥 원자재(소재) 입고 · 재고 (2026 출하분·1:1) ========================= */
@@ -23868,7 +23885,7 @@ function smHoldSync_(){
     __holdLog.forEach(function(h){ if(h.auto==="sm" && h.status!=="해제") act[U(h.ordNo)]=h; });
     Object.keys(none).forEach(function(n){ if(act[n]) return; var id="HSM-"+n+"-"+today.replace(/-/g,""); if(__holdLog.some(function(h){ return h.id===id; })) return;   // 오늘 손으로 해제한 건은 다시 걸지 않음
       var L=none[n], r=L[0], q=L.reduce(function(s2,x){ return s2+(Number(x.o.rest)||0); },0);
-      __holdLog.push({ id:id, target:n, ordNo:n, auto:"sm", reason:"소재 사급 미할당 — 소재 할당 등록 시 자동 해제 ("+(r.p.draw||r.p.partNo||"")+(r.o.pj?" · "+r.o.pj:"")+")", holdDate:today, qty:String(q), sn:"", by:"자동", side:"품질담당", scope:"전체", status:"정지", files:[] }); ch++; });
+      __holdLog.push({ id:id, target:n, ordNo:n, auto:"sm", kind:"할당", reason:"소재 사급 미할당 — 소재 할당 등록 시 자동 해제 ("+(r.p.draw||r.p.partNo||"")+(r.o.pj?" · "+r.o.pj:"")+")", holdDate:today, qty:String(q), sn:"", by:"자동", side:"품질담당", scope:"전체", status:"정지", files:[] }); ch++; });
     Object.keys(act).forEach(function(n){ if(none[n]) return; var h=act[n], st=stOf[n];
       h.status="해제"; h.releaseDate=today; h.releaseSide="품질담당"; h.releaseBy="자동"; h.releaseNote=st?("소재 할당 확인 → 자동 해제 ("+(nm[st]||st)+")"):"소재 사급 목록에서 빠짐(출고 완료·제외) → 자동 해제"; ch++; });
     if(ch){ holdSave_(); if(typeof renderHold_==="function") renderHold_(); if(typeof mainHoldBanner_==="function") mainHoldBanner_(); try{ console.log("[출하정지 자동] 소재 미할당 변경 "+ch+"건"); }catch(_){} }
@@ -41076,6 +41093,12 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
    수정할 때마다 맨 위에 한 줄(또는 새 REV) 추가 + QMS_BUILD·배지 번호 올림.
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
+  { rev:"10.25", date:"2026-12-18", items:[
+    ["LOT 출하판정","⭐ 반복 정지 집중관리 배너 숨김"],
+    ["LOT 출하판정","출하정지 표 줄바꿈 정리 — 대상·사유·수량·S/N·담당자·처리내용·해제 버튼 모두 한 줄 (넘치면 표 안에서 가로 스크롤)"],
+    ["LOT 출하판정","출하정지 중 표도 해제 이력처럼 머리글 고정 — 표 안에서 스크롤 (화면 높이 60%·최대 520px)"],
+    ["LOT 출하판정","출하정지 '구분' 추가 — 🔴 부적합(품질) / 🧱 할당(사급 소재 미할당). 지금 정지 중·올해·누적 건수를 구분별로 표시, 구분 보기(전체/부적합/할당), 구분 표시를 누르면 바꾸기 · 엑셀·인쇄·MAIN 배너에도 구분 표시 · 반복 정지 집중관리는 부적합만"]
+  ]},
   { rev:"10.25", date:"2026-12-17", items:[
     ["검수LIST","📤 고객 검수리스트 버튼 — 고객사 송부 형식 엑셀(제목 '검수리스트(PJT NO. : …)', NO.·발주번호·발주일자·PROJECT NO.·PO NO.·품명·품번·단위·수량) 다운로드"],
     ["검사이력조회","제품 MASTER 카드에 🔧 납품 조건(PROJECT 문구 → 해체 / 그 외 조립 · 지시자·지시일) 표시 — 마우스를 올리면 지시 사유"],
