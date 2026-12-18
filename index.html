@@ -345,6 +345,14 @@
   .cell-wait-hi{background:#FFF6D6;font-weight:600;}
   .cell-price-up{color:#E02424;font-weight:600;}
   .cell-price-down{background:#FFF6D6;color:#8a6d00;font-weight:600;}
+  #topbar-vendor .search-box{flex:1 1 360px !important;max-width:620px;}
+  .vendor-dev{display:flex;gap:8px;flex-wrap:wrap;align-items:stretch;}
+  .vendor-dev:empty{display:none;}
+  .vendor-dev .vd{background:#fff;border:1px solid #E4E7EC;border-radius:10px;padding:5px 12px;min-width:118px;line-height:1.25;}
+  .vendor-dev .vd b{display:block;font-size:11.5px;color:#667085;font-weight:600;}
+  .vendor-dev .vd span{font-size:16px;font-weight:800;color:#101828;}
+  .vendor-dev .vd small{display:block;font-size:10.5px;color:#98A2B3;}
+  @media (max-width:860px){ .vendor-dev{width:100%;} .vendor-dev .vd{flex:1 1 0;min-width:0;padding:5px 8px;} .vendor-dev .vd span{font-size:14px;} }
   .row-shipped{color:#9AA0AA;text-decoration:line-through;}
   .row-shipout{color:#9AA0AA;}
   /* [수정] 새 디자인(ON)에서 칸 글자색이 따로 지정돼 출고·완료 줄이 연해지지 않던 문제 — 칸(td)에도 직접 적용 (상태 배지·링크 색은 그대로) */
@@ -3660,6 +3668,7 @@ var QMS_GS_URL = "https://script.google.com/macros/s/AKfycbyGUt0yGmidzisFSPjwb2X
         <button id="vendor-searchBtn">🔍 검색</button>
         <button id="vendor-excelBtn" type="button" class="tb-download-btn">📥 엑셀 다운로드</button>
       </div>
+      <div id="vendor-devBox" class="vendor-dev" title="편차 = 두 번째로 큰 값 − 최솟값 (가장 큰 값 1개는 빼고 계산 · 0원은 제외) · 지금 검색 결과 기준"></div>
       <div style="width:100%;font-size:11.5px;color:#B9C2D6;margin-top:-4px;">※ 같은 <b style="color:#FFD400;">기존도번</b> 안에서 이전 이력보다 <b style="color:#FF6B6B;">오르면 빨강</b>, <b style="color:#E0C34A;">내리면 노랑</b>으로 표시됩니다.</div>
     </div>
     <div class="view" id="view-vendor">
@@ -26989,6 +26998,22 @@ function vendorApplySearch(){
   });
   vendorRenderTable(rows);
 }
+// 편차 = 두 번째로 큰 값 − 최솟값 (튀는 최댓값 1개는 빼고 봄 · 0원=비용 없음은 제외)
+function vendorDev_(vals){
+  const a = vals.map(Number).filter(v=>v>0).sort((x,y)=>y-x);
+  if(a.length < 2) return null;
+  return { hi:a[1], lo:a[a.length-1], dev:a[1]-a[a.length-1] };
+}
+function vendorRenderDev_(){
+  const box = document.getElementById("vendor-devBox"); if(!box) return;
+  const L = window.__vendorShown || [];
+  if(!L.length){ box.innerHTML = ""; return; }
+  const items = [["자재비 편차", L.map(x=>x.m)], ["외주업체비 편차", L.map(x=>x.v)], ["후처리(세정) 편차", L.map(x=>x.p)]];
+  box.innerHTML = items.map(([nm, vals])=>{
+    const d = vendorDev_(vals);
+    return `<div class="vd"><b>${nm}</b><span>${d ? d.dev.toLocaleString() : "-"}</span><small>${d ? d.hi.toLocaleString()+" − "+d.lo.toLocaleString() : "값 2개 이상 필요"}</small></div>`;
+  }).join("");
+}
 function vendorRenderTable(rows){
   const tbody = document.getElementById("vendor-tableBody");
   const empty = document.getElementById("vendor-emptyState");
@@ -27024,6 +27049,7 @@ function vendorRenderTable(rows){
     tbody.appendChild(tr);
     prevKey = key; prevMaterial = materialCost; prevVendorCost = vendorCost; prevProcess = processCost;
   });
+  vendorRenderDev_();
 }
 document.getElementById("vendor-searchBtn").addEventListener("click", (e)=> withSearchIndicator(e.currentTarget, vendorApplySearch));
 document.getElementById("vendor-searchInput").addEventListener("keydown", e=>{ if(e.key==="Enter") vendorApplySearch(); });
@@ -27047,6 +27073,22 @@ document.getElementById("vendor-excelBtn").addEventListener("click", ()=>runBusy
       else if(cls==="cell-price-down"){ cell.s.font = { name:"맑은 고딕", sz:10, bold:true, color:{ rgb:"8A6D00" } }; cell.s.fill = { patternType:"solid", fgColor:{ rgb:"FFF6D6" } }; }
     });
   });
+  // 아래에 편차 3줄 (두 번째로 큰 값 − 최솟값, 0원 제외)
+  const dm = vendorDev_(list.map(x=>x.m)), dv = vendorDev_(list.map(x=>x.v)), dp = vendorDev_(list.map(x=>x.p));
+  const base = aoa.length + 1, pick = (d,k)=> d ? d[k] : "-";
+  XLSX.utils.sheet_add_aoa(ws, [
+    ["","두 번째로 큰 값", pick(dm,"hi"), pick(dv,"hi"), pick(dp,"hi")],
+    ["","최솟값", pick(dm,"lo"), pick(dv,"lo"), pick(dp,"lo")],
+    ["","편차", pick(dm,"dev"), pick(dv,"dev"), pick(dp,"dev")]
+  ], { origin:{ r:base, c:0 } });
+  const thin = { style:"thin", color:{ rgb:"C7CDD8" } }, bd = { top:thin, bottom:thin, left:thin, right:thin };
+  for(let r=base; r<base+3; r++) for(let c=1; c<=4; c++){
+    const cell = ws[XLSX.utils.encode_cell({ r:r, c:c })]; if(!cell) continue;
+    const last = (r===base+2);
+    if(typeof cell.v==="number") cell.z = "#,##0";
+    cell.s = { font:{ name:"맑은 고딕", sz:10, bold:last, color:{ rgb:"1A1E27" } }, fill:{ patternType:"solid", fgColor:{ rgb: last ? "FEF0C7" : "EDF0F5" } },
+               alignment:{ horizontal: c===1 ? "center" : "right", vertical:"center" }, border:bd, numFmt:"#,##0" };
+  }
   ws['!freeze'] = { xSplit:0, ySplit:1 };
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "거래처 단가 이력");
@@ -41123,6 +41165,7 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
   { rev:"10.25", date:"2026-12-18", items:[
+    ["거래처 관리","검색창 폭 줄이고 옆에 자재비·외주업체비·후처리(세정) 편차 3개 표시 — 편차 = 두 번째로 큰 값 − 최솟값(0원 제외, 검색 결과 기준) · 엑셀 아래에도 편차 3줄"],
     ["거래처 관리","기존도번 앞에 발주일자 열 추가 · 📥 엑셀 다운로드 추가 (화면 검색 결과 그대로, 머리글 색·오름 빨강/내림 노랑 표시 동일)"],
     ["LOT 출하판정","⭐ 반복 정지 집중관리 배너 숨김"],
     ["LOT 출하판정","출하정지 표 줄바꿈 정리 — 대상·사유·수량·S/N·담당자·처리내용·해제 버튼 모두 한 줄 (넘치면 표 안에서 가로 스크롤)"],
