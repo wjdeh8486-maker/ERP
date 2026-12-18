@@ -3658,6 +3658,7 @@ var QMS_GS_URL = "https://script.google.com/macros/s/AKfycbyGUt0yGmidzisFSPjwb2X
       <div class="search-box">
         <input id="vendor-searchInput" type="text" placeholder="기존도번, 품번, 품명, 고객사, PROJECT NO 검색 (쉼표=OR, 슬래시=좁혀서 AND)">
         <button id="vendor-searchBtn">🔍 검색</button>
+        <button id="vendor-excelBtn" type="button" class="tb-download-btn">📥 엑셀 다운로드</button>
       </div>
       <div style="width:100%;font-size:11.5px;color:#B9C2D6;margin-top:-4px;">※ 같은 <b style="color:#FFD400;">기존도번</b> 안에서 이전 이력보다 <b style="color:#FF6B6B;">오르면 빨강</b>, <b style="color:#E0C34A;">내리면 노랑</b>으로 표시됩니다.</div>
     </div>
@@ -3666,7 +3667,7 @@ var QMS_GS_URL = "https://script.google.com/macros/s/AKfycbyGUt0yGmidzisFSPjwb2X
         <table>
           <thead>
             <tr>
-              <th>기존도번</th><th>자재비</th><th>외주업체비</th><th>후처리(세정)</th>
+              <th>발주일자</th><th>기존도번</th><th>자재비</th><th>외주업체비</th><th>후처리(세정)</th>
             </tr>
           </thead>
           <tbody id="vendor-tableBody"></tbody>
@@ -27002,6 +27003,7 @@ function vendorRenderTable(rows){
     return "";
   }
   let prevKey = null, prevMaterial = null, prevVendorCost = null, prevProcess = null;
+  window.__vendorShown = [];   // 엑셀 다운로드용(화면과 같은 순서·같은 색)
   rows.forEach(r=>{
     const key = r.oldDrawingNo || "";
     const materialCost = Number(r.materialCost)||0;
@@ -27011,7 +27013,9 @@ function vendorRenderTable(rows){
     const vendorCostClass = changeClass(key, prevKey, prevVendorCost, vendorCost);
     const processClass = changeClass(key, prevKey, prevProcess, processCost);
     const tr = document.createElement("tr");
+    window.__vendorShown.push({ r:r, m:materialCost, v:vendorCost, p:processCost, mc:materialClass, vc:vendorCostClass, pc:processClass });
     tr.innerHTML = `
+      <td style="white-space:nowrap;">${String(r.orderDate||'').slice(0,10)}</td>
       <td>${dwgLink(r.oldDrawingNo)}</td>
       <td class="${materialClass}">${materialCost.toLocaleString()}</td>
       <td class="${vendorCostClass}">${vendorCost.toLocaleString()}</td>
@@ -27023,6 +27027,31 @@ function vendorRenderTable(rows){
 }
 document.getElementById("vendor-searchBtn").addEventListener("click", (e)=> withSearchIndicator(e.currentTarget, vendorApplySearch));
 document.getElementById("vendor-searchInput").addEventListener("keydown", e=>{ if(e.key==="Enter") vendorApplySearch(); });
+// 📥 엑셀 다운로드 — 지금 화면에 보이는 검색 결과 그대로(검색 전이면 전체), 머리글 색·오름(빨강)/내림(노랑) 색까지 같게
+document.getElementById("vendor-excelBtn").addEventListener("click", ()=>runBusy(()=>{
+  if(typeof XLSX==="undefined"){ alert("엑셀 모듈을 불러오는 중입니다. 잠시 후 다시 눌러 주세요."); return; }
+  if(!window.__vendorShown || !window.__vendorShown.length) vendorApplySearch();
+  const list = window.__vendorShown || [];
+  if(!list.length){ alert("다운로드할 데이터가 없습니다."); return; }
+  const aoa = [["발주일자","기존도번","자재비","외주업체비","후처리(세정)"]];
+  list.forEach(x=> aoa.push([ String(x.r.orderDate||'').slice(0,10), x.r.oldDrawingNo||'', x.m, x.v, x.p ]));
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = [{wch:12},{wch:28},{wch:12},{wch:12},{wch:13}];
+  styleAoaSheet(ws, { headerRows:[0] });
+  list.forEach((x,i)=>{
+    [[2,x.mc],[3,x.vc],[4,x.pc]].forEach(([c,cls])=>{
+      const cell = ws[XLSX.utils.encode_cell({ r:i+1, c:c })]; if(!cell) return;
+      cell.z = "#,##0";
+      cell.s = Object.assign({}, cell.s||{}, { alignment:{ horizontal:"right", vertical:"center" }, numFmt:"#,##0" });
+      if(cls==="cell-price-up") cell.s.font = { name:"맑은 고딕", sz:10, bold:true, color:{ rgb:"E02424" } };
+      else if(cls==="cell-price-down"){ cell.s.font = { name:"맑은 고딕", sz:10, bold:true, color:{ rgb:"8A6D00" } }; cell.s.fill = { patternType:"solid", fgColor:{ rgb:"FFF6D6" } }; }
+    });
+  });
+  ws['!freeze'] = { xSplit:0, ySplit:1 };
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "거래처 단가 이력");
+  XLSX.writeFile(wb, `거래처관리_단가이력_${new Date().toISOString().slice(0,10)}.xlsx`);
+}, "엑셀 생성 중..."));
 async function initQualityView(){
   renderQualityButtons();
   const cached = await cacheGetQualityData();
@@ -41094,6 +41123,7 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
   { rev:"10.25", date:"2026-12-18", items:[
+    ["거래처 관리","기존도번 앞에 발주일자 열 추가 · 📥 엑셀 다운로드 추가 (화면 검색 결과 그대로, 머리글 색·오름 빨강/내림 노랑 표시 동일)"],
     ["LOT 출하판정","⭐ 반복 정지 집중관리 배너 숨김"],
     ["LOT 출하판정","출하정지 표 줄바꿈 정리 — 대상·사유·수량·S/N·담당자·처리내용·해제 버튼 모두 한 줄 (넘치면 표 안에서 가로 스크롤)"],
     ["LOT 출하판정","출하정지 중 표도 해제 이력처럼 머리글 고정 — 표 안에서 스크롤 (화면 높이 60%·최대 520px)"],
