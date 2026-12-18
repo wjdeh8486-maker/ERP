@@ -348,6 +348,13 @@
   #topbar-vendor .search-box{flex:1 1 360px !important;max-width:620px;}
   .vendor-dev{display:flex;gap:8px;flex-wrap:wrap;align-items:stretch;}
   .vendor-dev:empty{display:none;}
+  #vendor-tableBody td.vd-mk{box-shadow:inset 0 0 0 2px #1570EF;}
+  #vendor-tableBody td.vd-mk.vd-lo{box-shadow:inset 0 0 0 2px #079455;}
+  #vendor-tableBody td .vd-tag{display:inline-block;margin-left:5px;padding:0 5px;border-radius:4px;font-size:10px;font-weight:700;line-height:15px;vertical-align:middle;color:#fff;background:#1570EF;}
+  #vendor-tableBody td .vd-tag.lo{background:#079455;}
+  #vendor-tableBody td .vd-tag.x{background:#98A2B3;}
+  #vendor-tableBody td.vd-x{color:#98A2B3 !important;text-decoration:line-through;}
+  .vendor-dev .vd-legend{align-self:center;font-size:11px;color:#667085;line-height:1.5;}
   .vendor-dev .vd{background:#fff;border:1px solid #E4E7EC;border-radius:10px;padding:5px 12px;min-width:118px;line-height:1.25;}
   .vendor-dev .vd b{display:block;font-size:11.5px;color:#667085;font-weight:600;}
   .vendor-dev .vd span{font-size:16px;font-weight:800;color:#101828;}
@@ -27000,19 +27007,29 @@ function vendorApplySearch(){
 }
 // 편차 = 두 번째로 큰 값 − 최솟값 (튀는 최댓값 1개는 빼고 봄 · 0원=비용 없음은 제외)
 function vendorDev_(vals){
-  const a = vals.map(Number).filter(v=>v>0).sort((x,y)=>y-x);
-  if(a.length < 2) return null;
-  return { hi:a[1], lo:a[a.length-1], dev:a[1]-a[a.length-1] };
+  // 몇 번째 줄 값이 쓰였는지도 돌려줌(표·엑셀 표시용): xi=뺀 최댓값, hi=두 번째로 큰 값, lo=최솟값
+  const ix = vals.map((v,i)=>({ v:Number(v)||0, i:i })).filter(o=>o.v>0).sort((x,y)=> (y.v-x.v) || (x.i-y.i));
+  if(ix.length < 2) return null;
+  const H = ix[1], L = ix[ix.length-1];
+  return { hi:H.v, lo:L.v, dev:H.v-L.v, xi:ix[0].i, hiI:H.i, loI:L.i };
 }
 function vendorRenderDev_(){
   const box = document.getElementById("vendor-devBox"); if(!box) return;
   const L = window.__vendorShown || [];
   if(!L.length){ box.innerHTML = ""; return; }
   const items = [["자재비 편차", L.map(x=>x.m)], ["외주업체비 편차", L.map(x=>x.v)], ["후처리(세정) 편차", L.map(x=>x.p)]];
-  box.innerHTML = items.map(([nm, vals])=>{
+  const trs = document.querySelectorAll("#vendor-tableBody > tr");
+  box.innerHTML = items.map(([nm, vals], k)=>{
     const d = vendorDev_(vals);
+    if(d){   // 표에 표시: 두 번째로 큰 값=파랑 [2nd], 최솟값=초록 [MIN], 뺀 최댓값=회색 줄긋기 [제외]
+      const col = k + 2;   // 0=발주일자, 1=기존도번
+      const mk = (ri, cls, tag)=>{ const td = trs[ri] && trs[ri].children[col]; if(!td) return; if(cls) cls.split(" ").forEach(c=>td.classList.add(c)); td.insertAdjacentHTML("beforeend", tag); };
+      mk(d.xi, "vd-x", '<span class="vd-tag x">제외</span>');
+      mk(d.hiI, "vd-mk", '<span class="vd-tag">2nd</span>');
+      mk(d.loI, "vd-mk vd-lo", '<span class="vd-tag lo">MIN</span>');
+    }
     return `<div class="vd"><b>${nm}</b><span>${d ? d.dev.toLocaleString() : "-"}</span><small>${d ? d.hi.toLocaleString()+" − "+d.lo.toLocaleString() : "값 2개 이상 필요"}</small></div>`;
-  }).join("");
+  }).join("") + `<div class="vd-legend">표 안 표시: <b style="color:#1570EF;">2nd</b> 두 번째로 큰 값 · <b style="color:#079455;">MIN</b> 최솟값 · <b style="color:#98A2B3;">제외</b> 뺀 최댓값</div>`;
 }
 function vendorRenderTable(rows){
   const tbody = document.getElementById("vendor-tableBody");
@@ -27076,11 +27093,23 @@ document.getElementById("vendor-excelBtn").addEventListener("click", ()=>runBusy
   // 아래에 편차 3줄 (두 번째로 큰 값 − 최솟값, 0원 제외)
   const dm = vendorDev_(list.map(x=>x.m)), dv = vendorDev_(list.map(x=>x.v)), dp = vendorDev_(list.map(x=>x.p));
   const base = aoa.length + 1, pick = (d,k)=> d ? d[k] : "-";
+  // 계산에 쓴 칸 표시: 두 번째로 큰 값=파랑 굵은 테두리, 최솟값=초록 굵은 테두리, 뺀 최댓값=회색 줄긋기
+  [[2,dm],[3,dv],[4,dp]].forEach(([c,d])=>{
+    if(!d) return;
+    const mark = (ri, rgb, strike)=>{ const cell = ws[XLSX.utils.encode_cell({ r:ri+1, c:c })]; if(!cell) return;
+      cell.s = Object.assign({}, cell.s||{});
+      if(strike){ cell.s.font = { name:"맑은 고딕", sz:10, strike:true, color:{ rgb:"98A2B3" } }; return; }
+      const m = { style:"medium", color:{ rgb:rgb } }; cell.s.border = { top:m, bottom:m, left:m, right:m };
+      cell.s.font = Object.assign({ name:"맑은 고딕", sz:10 }, cell.s.font||{}, { bold:true }); };
+    mark(d.xi, null, true); mark(d.hiI, "1570EF"); mark(d.loI, "079455");
+  });
   XLSX.utils.sheet_add_aoa(ws, [
     ["","두 번째로 큰 값", pick(dm,"hi"), pick(dv,"hi"), pick(dp,"hi")],
     ["","최솟값", pick(dm,"lo"), pick(dv,"lo"), pick(dp,"lo")],
-    ["","편차", pick(dm,"dev"), pick(dv,"dev"), pick(dp,"dev")]
+    ["","편차", pick(dm,"dev"), pick(dv,"dev"), pick(dp,"dev")],
+    ["","※ 표 안 표시: 파랑 테두리 = 두 번째로 큰 값 · 초록 테두리 = 최솟값 · 회색 줄긋기 = 빼고 계산한 최댓값 (0원 제외)"]
   ], { origin:{ r:base, c:0 } });
+  { const nc = ws[XLSX.utils.encode_cell({ r:base+3, c:1 })]; if(nc) nc.s = { font:{ name:"맑은 고딕", sz:9, color:{ rgb:"667085" } } }; }
   const thin = { style:"thin", color:{ rgb:"C7CDD8" } }, bd = { top:thin, bottom:thin, left:thin, right:thin };
   for(let r=base; r<base+3; r++) for(let c=1; c<=4; c++){
     const cell = ws[XLSX.utils.encode_cell({ r:r, c:c })]; if(!cell) continue;
@@ -41165,6 +41194,7 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
   { rev:"10.25", date:"2026-12-18", items:[
+    ["거래처 관리","편차 계산에 쓴 값 표시 — 표: 두 번째로 큰 값 [2nd] 파랑 테두리, 최솟값 [MIN] 초록 테두리, 뺀 최댓값 [제외] 회색 줄긋기 · 엑셀도 같은 색 테두리·줄긋기 + 설명 한 줄"],
     ["거래처 관리","검색창 폭 줄이고 옆에 자재비·외주업체비·후처리(세정) 편차 3개 표시 — 편차 = 두 번째로 큰 값 − 최솟값(0원 제외, 검색 결과 기준) · 엑셀 아래에도 편차 3줄"],
     ["거래처 관리","기존도번 앞에 발주일자 열 추가 · 📥 엑셀 다운로드 추가 (화면 검색 결과 그대로, 머리글 색·오름 빨강/내림 노랑 표시 동일)"],
     ["LOT 출하판정","⭐ 반복 정지 집중관리 배너 숨김"],
