@@ -16659,7 +16659,20 @@ function sdMerge_(a, b){ var m={}; (a||[]).concat(b||[]).forEach(function(x){ if
 function sdLoad_(cb){
   try{ var c=JSON.parse(localStorage.getItem("sdCache")||"null"); if(c && Array.isArray(c.items)){ __sd.items=c.items; if(c.cap) __sd.cap=c.cap; } }catch(_){}
   if(typeof qShareLoad_!=="function"){ __sd.loaded=true; cb&&cb(); return; }
-  qShareLoad_(SD_KEY, function(v){ if(v && Array.isArray(v.items)){ __sd.items=sdMerge_(__sd.items, v.items); if(v.cap) __sd.cap=v.cap; } __sd.loaded=true; sdCache_(); cb&&cb(); });
+  qShareLoad_(SD_KEY, function(v){ var __miss=[]; if(v && Array.isArray(v.items)){
+      // [추가 2026-12-21] 이 PC에만 있는 줄(서버에 없거나 이 PC 것이 더 최신) 찾기 → 서버에 다시 올림 (등록 후 공유 저장이 안 된 채 남는 것 방지)
+      try{ var srv={}, cut=Date.now()-60*86400000; v.items.forEach(function(x){ if(x&&x.id) srv[x.id]=x.ts||0; });
+        __miss=(__sd.items||[]).filter(function(x){ return x && x.id && !(x.del && (x.ts||0)<cut) && (!(x.id in srv) || (x.ts||0)>srv[x.id]); }); }catch(_){ __miss=[]; }
+      __sd.items=sdMerge_(__sd.items, v.items); if(v.cap) __sd.cap=v.cap; }
+    __sd.loaded=true; sdCache_(); cb&&cb();
+    if(__miss.length && __sd.saveSt!=="saving"){ try{ if(typeof showToast==="function") showToast("⭐ 이 PC에만 있던 특별납기 "+__miss.length+"건 — 서버에 다시 올림"); }catch(_){} setTimeout(function(){ try{ sdSave_(); }catch(_){} }, 300); }
+  });
+}
+/* [추가 2026-12-21] 특별납기가 바뀌면 열려 있는 MAIN 표(⭐ 가능·☆★)와 검수LIST도 다시 표시 — 다른 PC에서 등록한 것이 새로고침 없이 보이게 */
+function sdSig_(){ try{ return (__sd.items||[]).map(function(x){ return x.id+"|"+(x.ts||0); }).sort().join(","); }catch(_){ return ""; } }
+function sdRefreshViews_(){
+  try{ var seen={}; document.querySelectorAll("#main-tableBody button.sd-star").forEach(function(b){ var m=(b.getAttribute("onclick")||"").match(/'([^']+)'/); if(m && !seen[m[1]]){ seen[m[1]]=1; sdRefreshMainRow_(m[1], true); } }); }catch(_){}
+  try{ var v=document.getElementById("view-insplist"); if(v && v.classList.contains("active") && !document.querySelector(".insplist-chk:checked") && typeof renderInspList==="function") renderInspList(); }catch(_){}
 }
 function sdCache_(){ try{ localStorage.setItem("sdCache", JSON.stringify({ items:__sd.items, cap:__sd.cap })); }catch(_){} }
 // 저장은 등록·완료·삭제 때 자동. 저장 후 서버에서 다시 읽어 "정말 올라갔는지" 확인 → 상태 표시(✓ 공유 저장됨 / ⚠ 저장 안 됨 [다시 저장])
@@ -16688,7 +16701,7 @@ function sdSavePaint_(){
   else { el.className="sd-savest"; el.innerHTML="자동 저장 · 모든 PC 공유"; }
 }
 // 켜 둔 PC도 5분마다 목록을 다시 읽어 MAIN 안내줄·★·알림을 최신으로 (입력 중이면 화면은 다시 그리지 않음)
-setInterval(function(){ try{ if(__sd.dirty) return; sdLoad_(function(){ try{ sdMainBanner_(); }catch(_){}
+setInterval(function(){ try{ if(__sd.dirty) return; var __sg0=sdSig_(); sdLoad_(function(){ try{ sdMainBanner_(); }catch(_){} if(sdSig_()!==__sg0){ try{ sdRefreshViews_(); }catch(_){} }
   var v=document.getElementById("view-specdue"), a=document.activeElement;
   if(v && v.classList.contains("active") && !(a && v.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) && !document.querySelector(".sd-ov")) sdRender_(); }); }catch(_){} }, 5*60000);
 window.addEventListener("beforeunload", function(e){ if(__sd && __sd.dirty && __sd.saveSt==="fail"){ e.preventDefault(); e.returnValue="특별납기 변경이 아직 공유 저장되지 않았습니다."; return e.returnValue; } });
@@ -17456,7 +17469,7 @@ function sdAddPop_(ord){
   setTimeout(function(){ var f=box.querySelector(".sd-a-av"); if(f) f.focus(); }, 50);
 }
 // 등록 후 MAIN 표의 해당 행만 갱신 (☆→★, 최종납기 옆 ⭐ 가능일자)
-function sdRefreshMainRow_(ord){
+function sdRefreshMainRow_(ord, noBanner){
   document.querySelectorAll("#main-tableBody button.sd-star").forEach(function(b){
     if((b.getAttribute("onclick")||"").indexOf("'"+ord+"'")<0) return;
     var tr=b.closest("tr"); b.outerHTML=sdStarBtn_(ord);
@@ -17469,7 +17482,7 @@ function sdRefreshMainRow_(ord){
         if(dd) dueTd=[].slice.call(tr.cells).find(function(td){ return !td.classList.contains("m-odate") && (td.textContent||"").trim().indexOf(dd)===0; }); }
       if(dueTd && tag) dueTd.insertAdjacentHTML("beforeend", tag); }
   });
-  try{ sdMainBanner_(); }catch(_){}
+  if(!noBanner) try{ sdMainBanner_(); }catch(_){}
 }
 /* ==================== 💬 팀·1:1 채팅 ====================
    · 오른쪽 아래 💬 → 처음 한 번 이름·팀 입력 → 채널(전체·내 팀) / 1:1 대화
@@ -41577,6 +41590,7 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
   { rev:"10.25", date:"2026-12-21", items:[
+    ["특별납기","등록했는데 다른 PC에 안 보이던 문제 보완 — ① 불러올 때(⟳ 새로고침·5분마다) 이 PC에만 있는 줄을 찾아 서버에 다시 올림(알림 표시) ② 5분마다 새로 읽어 바뀐 게 있으면 MAIN 표 ⭐ 가능·☆★와 검수LIST도 바로 다시 표시"],
     ["검수LIST","⭐ 특별납기 필터 추가 — 특별납기만 / 가능일 지남·오늘 / 가능일 7일 이내 / 가능일 지정(날짜 선택) · 가능일 빠른 순 정렬 · 검색어 없이 고르면 특별납기 등록 주문 전체"],
     ["검수LIST","최종납기 칸에 ⭐ 특별납기 가능일(가능 12/24·8EA) 표시 추가 — 완료된 특별납기는 회색 ✔완료, 누르면 특별납기 관리로 이동"],
     ["MAIN","📆 일괄 일정 변경·☆ 특별납기 등록 직후 '⭐ 가능' 표시가 발주일자 칸에 붙던 문제 수정 — 최종납기 칸에 표시 (새로고침 전에도)"],
