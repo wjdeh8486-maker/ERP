@@ -16423,8 +16423,9 @@ var __noInsSU={ t:0, busy:false, q:{}, r:{}, dp:{} };
 // [추가 2026-12-21] 확인 처리 — 이미 납품된 건처럼 고칠 수 없는 경고는 조치 내용을 적고 '확인 처리'하면 안내줄·건수에서 빠짐 (공유 저장 noInsAck)
 var __noInsAck={ t:0, m:{} };
 function noInsAckLoad_(cb){ try{ if(typeof qShareLoad_!=="function") return cb&&cb(); qShareLoad_("noInsAck", function(o){ if(o && o.m && typeof o.m==="object") __noInsAck.m=o.m; __noInsAck.t=Date.now(); __noIns.k=""; cb&&cb(); }); }catch(_){ cb&&cb(); } }
-function noInsAck_(k, on, done){ var who=(typeof holdWho_==="function"&&holdWho_())||"";
-  var note=""; if(on){ note=prompt(k+" — 조치 내용을 적어 주세요 (예: 이미 납품됨 · 소재 할당 사후 등록 · 검사일보 보완)", ""); if(note===null) return; note=String(note).trim(); if(!note){ alert("조치 내용을 적어야 확인 처리됩니다."); return; } }
+var NOINS_CLOSE_NOTE="기록 보완됨 — 출하정지 중 출고 확인(닫기)";
+function noInsAck_(k, on, done, autoNote){ var who=(typeof holdWho_==="function"&&holdWho_())||"";
+  var note=autoNote||""; if(on && !autoNote){ note=prompt(k+" — 조치 내용을 적어 주세요 (예: 이미 납품됨 · 소재 할당 사후 등록 · 검사일보 보완)", ""); if(note===null) return; note=String(note).trim(); if(!note){ alert("조치 내용을 적어야 확인 처리됩니다."); return; } }
   noInsAckLoad_(function(){ if(on) __noInsAck.m[k]={ d:(typeof qmsToday_==="function"?qmsToday_():new Date().toISOString().slice(0,10)), by:who, note:note }; else delete __noInsAck.m[k];
     __noInsAck.t=Date.now(); __noIns.k=""; try{ qShareSave_("noInsAck", { m:__noInsAck.m }); }catch(_){} try{ noInsMainBanner_(); }catch(_){} done&&done(); }); }
 function noInsSULoad_(force){ if(__noInsSU.busy || (!force && __noInsSU.t && Date.now()-__noInsSU.t<5*60000)) return;
@@ -16478,6 +16479,11 @@ function noInsData_(){
   __noIns={ k:key, iv:iv, rows:rows, L:L }; return L; }
 var NOINS_FROM="2026-10-01";   // [추가 2026-12-21] 이 날 출고부터 체크 (그 전은 검사일보가 검사종합으로만 남아 있을 수 있음)
 function noInsSince_(days){ if(!days) return NOINS_FROM; var t=new Date(Date.now()-days*86400000), d=t.getFullYear()+"-"+("0"+(t.getMonth()+1)).slice(-2)+"-"+("0"+t.getDate()).slice(-2); return d<NOINS_FROM?NOINS_FROM:d; }
+// [추가 2026-12-21] 닫기 — 검사일보·분출 기록은 보완됐는데 출하정지 중 출고라 남은 건(부족 0)은 한 번에 닫음
+function noInsCloseable_(x){ return x && x.open && x.hold && !(x.short>0 && !x.stockUse); }
+function noInsCloseAll_(ks, done){ if(!ks.length) return; noInsAckLoad_(function(){ var who=(typeof holdWho_==="function"&&holdWho_())||"", d=(typeof qmsToday_==="function"?qmsToday_():new Date().toISOString().slice(0,10));
+  ks.forEach(function(k){ __noInsAck.m[k]={ d:d, by:who, note:NOINS_CLOSE_NOTE }; }); __noInsAck.t=Date.now(); __noIns.k="";
+  try{ qShareSave_("noInsAck", { m:__noInsAck.m }); }catch(_){} try{ noInsMainBanner_(); }catch(_){} done&&done(); }); }
 function noInsOrdSet_(){ var L=noInsData_(); if(!L) return null; var s={}; L.forEach(function(x){ if(x.open) s[x.k]=x; }); return s; }
 // MAIN 위 빨간 안내줄 (최근 30일)
 function noInsMainBanner_(){
@@ -16491,7 +16497,10 @@ function noInsMainBanner_(){
   if(!R.length){ b.style.display="none"; return; }
   b.innerHTML='<b style="color:#B42318;margin-right:10px;">🚨 검사일보 없이 재고 출고</b><span style="margin-right:12px;">최근 30일 <b style="color:#B42318;">'+R.length+'건</b> ('+R.reduce(function(a,x){ return a+Math.max(0,x.short); },0)+'개)</span>'
     +(H.length?'<span style="margin-right:12px;background:#B42318;color:#fff;border-radius:6px;padding:1px 8px;font-weight:800;">⛔ 출하정지 중 출고 '+H.length+'건 · '+H.slice(0,3).map(function(x){ return qmsEsc_(x.o); }).join(", ")+(H.length>3?" 외":"")+'</span>':'')
-    +'<span style="color:#667085;">재고현황 출고는 검사일보 분출·검수 기록이 있어야 합니다</span><span style="float:right;font-weight:800;color:#B42318;">확인 ▸</span>';
+    +'<span style="color:#667085;">재고현황 출고는 검사일보 분출·검수 기록이 있어야 합니다</span><span style="float:right;font-weight:800;color:#B42318;">'
+    +(R.filter(noInsCloseable_).length?'<button type="button" data-niclose="1" title="기록은 보완됐고 출하정지 중 출고만 남은 건 닫기" style="margin-right:10px;border:1px solid #D0D5DD;background:#fff;color:#344054;border-radius:7px;padding:1px 9px;font-weight:700;cursor:pointer;">닫기 ✕ '+R.filter(noInsCloseable_).length+'건</button>':'')+'확인 ▸</span>';
+  var cb=b.querySelector("[data-niclose]"); if(cb) cb.onclick=function(e){ e.stopPropagation(); var C=R.filter(noInsCloseable_);
+    if(!confirm("검사일보·분출 기록이 보완된 출하정지 중 출고 "+C.length+"건을 닫을까요?\n"+C.map(function(x){ return x.o; }).join(", ")+"\n\n(🚨 목록에 초록 줄로 남고 취소할 수 있습니다)")) return; noInsCloseAll_(C.map(function(x){ return x.k; })); };
   b.style.display="block"; }
 function noInsOpen_(days){
   var E=qmsEsc_, L=noInsData_();
@@ -16521,13 +16530,14 @@ function noInsOpen_(days){
         +'<td '+td+'>'+(x.suR.length||x.dp?x.suR.map(function(r){ return E(r.date||"-")+' · 분출LIST 재고분출 <b>'+r.q+'</b>개'; }).concat(x.dp?['분출LIST 납기분출']:[]).join("<br>")+(x.insR.length?'<br>':''):'')+(x.insR.length?x.insR.map(function(r){ return E(r.date||"-")+' · '+E(r.seg)+' <b>'+r.q+'</b>개'; }).join("<br>"):(x.suR.length||x.dp)?'':(x.stockUse?'<span style="color:#067647;font-weight:700;">✓ 재고 검사품 사용</span><div style="font-size:.9em;color:#667085;">검사일보 \'재고\' 검사 기록 있음 (분출 미기재)</div>':'<b style="color:#B42318;">기록 없음</b>'))+'</td>'
         +'<td '+tdc+'>'+(x.short>0?'<b style="color:'+(x.stockUse?'#98A2B3':'#B42318')+';font-size:1.1em;">'+x.short+'</b>':'-')+'</td><td '+tdc+'>'+holdTxt(x.hold)
           +(x.bad?(x.ack?'<div style="margin-top:4px;color:#067647;font-weight:700;font-size:.92em;white-space:normal;">✔ 확인 처리 '+E(String(x.ack.d||"").slice(5))+(x.ack.by?' · '+E(x.ack.by):'')+'</div><div style="font-size:.88em;color:#475467;white-space:normal;max-width:180px;">'+E(x.ack.note||"")+'</div><button type="button" data-ack0="'+E(x.k)+'" style="margin-top:3px;border:1px solid #D0D5DD;background:#fff;border-radius:6px;padding:2px 8px;font-size:.88em;cursor:pointer;">취소</button>'
-            :'<div><button type="button" data-ack1="'+E(x.k)+'" title="이미 납품되어 고칠 수 없는 등 — 조치 내용을 적고 경고에서 뺌" style="margin-top:5px;border:1px solid #067647;color:#067647;background:#fff;border-radius:6px;padding:3px 9px;font-weight:700;font-size:.9em;cursor:pointer;white-space:nowrap;">✔ 확인 처리</button></div>'):'')+'</td></tr>'; }).join("")+'</tbody></table></div>')
+            :(noInsCloseable_(x)?'<div><button type="button" data-ackc="'+E(x.k)+'" title="기록은 보완됨 — 출하정지 중 출고 확인 후 닫기" style="margin-top:5px;border:1px solid #344054;color:#344054;background:#fff;border-radius:6px;padding:3px 10px;font-weight:700;font-size:.9em;cursor:pointer;white-space:nowrap;">닫기 ✕</button></div>':'')+'<div><button type="button" data-ack1="'+E(x.k)+'" title="이미 납품되어 고칠 수 없는 등 — 조치 내용을 적고 경고에서 뺌" style="margin-top:5px;border:1px solid #067647;color:#067647;background:#fff;border-radius:6px;padding:3px 9px;font-weight:700;font-size:.9em;cursor:pointer;white-space:nowrap;">✔ 확인 처리</button></div>'):'')+'</td></tr>'; }).join("")+'</tbody></table></div>')
       :'<div style="color:#067647;padding:10px 0;font-weight:700;">✓ 이 기간에는 없습니다</div>'; };
   paint();
   ov.addEventListener("click", function(e){ var t=e.target;
     if(t===ov || (t.closest && t.closest('[data-x="close"]'))){ ov.remove(); return; }
     var d=t.closest && t.closest("[data-d]"); if(d){ days=Number(d.getAttribute("data-d"))||0; paint(); return; }
     if(t.getAttribute && t.getAttribute("data-su")){ showSU=!!t.checked; paint(); return; }
+    var akc=t.closest && t.closest("[data-ackc]"); if(akc){ noInsCloseAll_([akc.getAttribute("data-ackc")], function(){ var L2=noInsData_(); if(L2){ L=L2; paint(); } }); return; }
     var ak=t.closest && t.closest("[data-ack1],[data-ack0]"); if(ak){ var on=ak.hasAttribute("data-ack1"), kk=ak.getAttribute(on?"data-ack1":"data-ack0"); if(!on && !confirm(kk+" 확인 처리를 취소할까요?")) return; noInsAck_(kk, on, function(){ var L2=noInsData_(); if(L2){ L=L2; paint(); } }); return; }
     var a=t.closest && t.closest("[data-dw]"); if(a){ e.preventDefault(); var dw=a.getAttribute("data-dw"); ov.remove(); try{ var inp=document.getElementById("main-searchInput"); if(inp){ inp.value=dw; var bt=document.getElementById("main-searchBtn"); if(bt) bt.click(); } }catch(_){} return; }
     if(t.closest && t.closest('[data-x="xlsx"]')) noInsXlsx_(cur); });
@@ -41544,6 +41554,7 @@ var QMS_REV_LOG = [
     ["MAIN","🚨 검사일보 없이 재고 출고 확인 추가 — 재고현황 출고 수량보다 검사일보 분출·검수(출고NO) 수량이 적은 ORDER NO.를 찾음. MAIN 위 빨간 안내줄(최근 30일) · 🚨 일보 없는 재고출고 버튼(기간 30/90/180일·전체, 엑셀) · 출고일에 출하정지 중이던 건은 ⛔ 표시 (예: 26-752-37 미할당 출하정지 중 재고현황에만 출고)"],
     ["입출고·재고","재고확인 목록에 ⚠ 검사일보 미기재 / ⛔ 출하정지 중 출고 표시 (비고 칸)"],
     ["LOT 출하판정","소재 미할당 자동 출하정지가 할당 없이 바로 '출고 완료'가 되어 풀리면 '🚨 할당 없이 출고됨'으로 해제 사유 표시 (전에는 할당 확인으로 해제된 것처럼 보였음)"],
+    ["MAIN","🚨 일보 없는 재고출고: 검사일보·분출 기록은 보완됐는데 출하정지 중 출고라 남은 건은 '닫기 ✕' 한 번으로 닫음 (MAIN 안내줄·목록) · 목록에 초록 줄로 남고 취소 가능"],
     ["MAIN","🚨 일보 없는 재고출고: 이미 납품돼 고칠 수 없는 경고는 '✔ 확인 처리'(조치 내용 필수) → 안내줄·건수·재고확인 표시에서 빠짐 · 목록에는 초록 줄로 남고 취소 가능 · 모든 PC 공유"],
     ["분출LIST","검색하면 납품완료 주문도 회색 줄 + '납품완료' 표시로 나옴 (전에는 납품완료면 항상 빠짐 · 예: 26-752 검색 시 -37) · 검색 안 하면 지금처럼 숨김"],
     ["MAIN","🚨 일보 없는 재고출고: 분출LIST 기록(재고사용내역 = 재고분출 수량 · 납기분출내역)도 분출로 인정 (예: 26-673-6 60215-00 12-18 재고분출 2개)"],
