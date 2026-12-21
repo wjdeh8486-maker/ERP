@@ -16416,15 +16416,24 @@ function sdExpandOutNo_(r, dOf){   // 검사일보 출고NO → ORDER NO. 목록
       return ys[0]+"-"+p; }).join(""); }
   return (typeof insplistExpandOutNo_==="function")?insplistExpandOutNo_(on):[]; }
 var __noIns={ k:"", L:null };
+// [추가 2026-12-21] 분출LIST 기록(재고사용내역 = 재고분출 · 납기분출내역)도 분출로 인정 — 예: 26-673-6 60215-00 분출LIST 재고분출 2개(12-18)
+var __noInsSU={ t:0, busy:false, q:{}, r:{}, dp:{} };
+function noInsSULoad_(force){ if(__noInsSU.busy || (!force && __noInsSU.t && Date.now()-__noInsSU.t<5*60000)) return;
+  var url=(typeof docmasterApiUrl==="function")?docmasterApiUrl():""; if(!url) return; __noInsSU.busy=true; var J=function(m){ return fetch(url+(url.indexOf("?")>=0?"&":"?")+"mode="+m+"&_t="+Date.now(),{cache:"no-store"}).then(function(r){ return r.json(); }).catch(function(){ return null; }); };
+  Promise.all([J("readStockUse"), J("readDispatch")]).then(function(a){ var q={}, r={}, dp={}, ok=false, U=function(x){ return String(x||"").trim().toUpperCase(); };
+    if(a[0] && a[0].success && Array.isArray(a[0].rows)){ ok=true; a[0].rows.forEach(function(x){ var k=U(x.orderNo); if(!k) return; q[k]=(q[k]||0)+(Number(x.qty)||0); (r[k]=r[k]||[]).push({ date:String(x.at||"").slice(0,10), q:Number(x.qty)||0, sn:String(x.sn||"") }); }); }
+    if(a[1] && a[1].success && Array.isArray(a[1].orders)){ ok=true; a[1].orders.forEach(function(o){ var k=U(o); if(k) dp[k]=1; }); }
+    __noInsSU.busy=false; if(!ok) return; __noInsSU={ t:Date.now(), busy:false, q:q, r:r, dp:dp }; __noIns.k=""; try{ noInsMainBanner_(); }catch(_){} })
+    .catch(function(){ __noInsSU.busy=false; }); }
 function noInsReady_(){ var iv=(typeof invData!=="undefined"&&invData)||[];
   if(typeof invServerLoaded!=="undefined" && !invServerLoaded) return false; if(!iv.length || (typeof INV_SAMPLE!=="undefined" && iv===INV_SAMPLE)) return false;
   var loc=(typeof insState!=="undefined"&&insState.shipping&&insState.shipping.rows)||[];
   return (typeof __sdShipCloud!=="undefined" && __sdShipCloud.t>0) || loc.length>0; }
 function noInsData_(){
-  try{ sdShipCloudLoad_(); }catch(_){}
+  try{ sdShipCloudLoad_(); }catch(_){} try{ noInsSULoad_(); }catch(_){}
   if(!noInsReady_()) return null;
   var iv=invData, rows=sdShipRows_(), md=(typeof mainData!=="undefined"&&mainData)||[], hl=(typeof __holdLog!=="undefined"&&__holdLog)||[];
-  var key=iv.length+"|"+rows.length+"|"+md.length+"|"+hl.length+"|"+(hl.length?JSON.stringify(hl.map(function(h){ return [h.ordNo,h.status,h.releaseDate]; })).length:0);
+  var key=iv.length+"|"+rows.length+"|"+md.length+"|"+hl.length+"|"+(hl.length?JSON.stringify(hl.map(function(h){ return [h.ordNo,h.status,h.releaseDate]; })).length:0)+"|"+__noInsSU.t;
   if(__noIns.k===key && __noIns.iv===iv && __noIns.rows===rows && __noIns.L) return __noIns.L;
   var U=function(x){ return String(x||"").trim().toUpperCase(); }, DN=function(x){ return String(x==null?"":x).replace(/\([^)]*\)/g,"").trim().toUpperCase().replace(/\s+/g,""); };
   var dOf={}, M={}; md.forEach(function(r){ var o=String(r.orderNo||"").trim(); if(!o) return; (M[o]=M[o]||[]).push(r); [r.oldDrawingNo,r.partNo].forEach(function(d){ d=DN(d); if(d) (dOf[o]=dOf[o]||{})[d]=1; }); });
@@ -16442,7 +16451,7 @@ function noInsData_(){
     x.q+=q; x.R.push({ date:d, q:q, sn:String(r.sn==null?"":r.sn), draw:String(r.partNo||"") }); if(d>x.last) x.last=d; if(!x.draw) x.draw=String(r.partNo||""); });
   var holdAt=function(k, d){ var hit=null; hl.forEach(function(h){ if(hit || U(h.ordNo||h.target)!==k) return; var hd=String(h.holdDate||"").slice(0,10), rd=String(h.releaseDate||"").slice(0,10);
     if(hd && d && hd>d) return; if(h.status==="해제" && rd && d && rd<d) return; hit=h; }); return hit; };
-  var L=Object.keys(O).map(function(k){ var x=O[k]; x.ins=insQ[k]||0; x.insR=insR[k]||[]; x.short=x.q-x.ins;
+  var L=Object.keys(O).map(function(k){ var x=O[k]; x.ins=insQ[k]||0; x.insR=insR[k]||[]; x.suQ=__noInsSU.q[k]||0; x.suR=__noInsSU.r[k]||[]; x.dp=!!__noInsSU.dp[k]; x.short=x.dp?0:(x.q-x.ins-x.suQ);
     var m=M[x.o]||[]; x.cust=m.length?String(m[0].customer||""):""; x.mainDraw=m.length?String(m[0].oldDrawingNo||m[0].partNo||""):"";
     x.status=m.length?((m.every(function(r){ return r.shipped==="납품완료"; }))?"완료":(typeof computeProductStatus==="function"?computeProductStatus(m[0]):"")):"MAIN에 없음";
     x.hold=null; x.R.forEach(function(r){ if(!x.hold) x.hold=holdAt(k, r.date); });
@@ -16478,7 +16487,7 @@ function noInsOpen_(days){
   if(!L){ alert("재고현황·검사일보(출하검사)를 아직 불러오는 중입니다. 잠시 후 다시 눌러 주세요."); return; }
   days=(days==null)?30:days;
   var ov=dvPop_("noins-ov", 1180, '<div class="sd-ph"><b>🚨 검사일보 없이 재고 출고 — 재고현황 출고 ↔ 검사일보 분출·검수</b><button type="button" data-x="close">닫기 ✕</button></div>'
-    +'<div style="padding:8px 14px;color:#475467;border-bottom:1px solid #EAECF0;line-height:1.6;">재고현황(제품 입출고현황) 출고는 <b>검사일보에 분출 또는 검수로 적은 제품만</b> 입력해야 합니다 (검사일보 출고NO = 재고현황 관리번호). 아래는 재고현황 출고 수량보다 검사일보 분출·검수 수량이 적은 ORDER NO.입니다. 단, 검사일보에 같은 도번을 <b>&#39;재고&#39;로 검사해 둔 제품</b>(S/N 있으면 S/N 일치)을 꺼내 쓴 것은 <b style="color:#067647;">재고 검사품 사용(정상)</b>으로 보고 숨깁니다. <b style="color:#B42318;">⛔ 출하정지</b>는 출고일에 출하정지(미할당 등) 중이던 건입니다. 검사일보를 적으면 목록에서 빠집니다.</div>'
+    +'<div style="padding:8px 14px;color:#475467;border-bottom:1px solid #EAECF0;line-height:1.6;">재고현황(제품 입출고현황) 출고는 <b>검사일보에 분출 또는 검수로 적은 제품만</b> 입력해야 합니다 (검사일보 출고NO = 재고현황 관리번호). 아래는 재고현황 출고 수량보다 검사일보 분출·검수 수량이 적은 ORDER NO.입니다 (분출LIST 재고분출·납기분출 기록도 분출로 인정). 단, 검사일보에 같은 도번을 <b>&#39;재고&#39;로 검사해 둔 제품</b>(S/N 있으면 S/N 일치)을 꺼내 쓴 것은 <b style="color:#067647;">재고 검사품 사용(정상)</b>으로 보고 숨깁니다. <b style="color:#B42318;">⛔ 출하정지</b>는 출고일에 출하정지(미할당 등) 중이던 건입니다. 검사일보를 적으면 목록에서 빠집니다.</div>'
     +'<div style="padding:8px 14px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;border-bottom:1px solid #EAECF0;"><span style="font-weight:700;color:#344054;">재고 출고일</span>'
     +[[30,"최근 30일"],[90,"90일"],[0,"전체(10월~)"]].map(function(p){ return '<button type="button" data-d="'+p[0]+'" style="border:1px solid #D0D5DD;border-radius:8px;padding:6px 12px;min-height:34px;font-weight:700;cursor:pointer;background:#fff;">'+p[1]+'</button>'; }).join("")
     +'<span id="noins-cnt" style="margin-left:8px;color:#B42318;font-weight:800;"></span></div>'
@@ -16498,7 +16507,7 @@ function noInsOpen_(days){
         +'<td '+tdc+'><b>'+E(x.o)+'</b><div style="font-size:.9em;color:#667085;">'+E(x.cust)+(x.status?' · '+E(x.status):'')+'</div></td>'
         +'<td '+tdc+'><a href="#" data-dw="'+E(x.mainDraw||x.draw)+'" title="MAIN에서 이 도번 검색" style="color:#0B5CAB;font-weight:700;">'+E(x.mainDraw||x.draw||"-")+'</a></td>'
         +'<td '+td+'>'+x.R.map(function(r){ return E(r.date||"-")+' · <b>'+r.q+'</b>개'+(r.sn!==""?' <span style="color:#667085;">S/N '+E(r.sn)+'</span>':''); }).join("<br>")+'</td>'
-        +'<td '+td+'>'+(x.insR.length?x.insR.map(function(r){ return E(r.date||"-")+' · '+E(r.seg)+' <b>'+r.q+'</b>개'; }).join("<br>"):(x.stockUse?'<span style="color:#067647;font-weight:700;">✓ 재고 검사품 사용</span><div style="font-size:.9em;color:#667085;">검사일보 \'재고\' 검사 기록 있음 (분출 미기재)</div>':'<b style="color:#B42318;">기록 없음</b>'))+'</td>'
+        +'<td '+td+'>'+(x.suR.length||x.dp?x.suR.map(function(r){ return E(r.date||"-")+' · 분출LIST 재고분출 <b>'+r.q+'</b>개'; }).concat(x.dp?['분출LIST 납기분출']:[]).join("<br>")+(x.insR.length?'<br>':''):'')+(x.insR.length?x.insR.map(function(r){ return E(r.date||"-")+' · '+E(r.seg)+' <b>'+r.q+'</b>개'; }).join("<br>"):(x.suR.length||x.dp)?'':(x.stockUse?'<span style="color:#067647;font-weight:700;">✓ 재고 검사품 사용</span><div style="font-size:.9em;color:#667085;">검사일보 \'재고\' 검사 기록 있음 (분출 미기재)</div>':'<b style="color:#B42318;">기록 없음</b>'))+'</td>'
         +'<td '+tdc+'>'+(x.short>0?'<b style="color:'+(x.stockUse?'#98A2B3':'#B42318')+';font-size:1.1em;">'+x.short+'</b>':'-')+'</td><td '+tdc+'>'+holdTxt(x.hold)+'</td></tr>'; }).join("")+'</tbody></table></div>')
       :'<div style="color:#067647;padding:10px 0;font-weight:700;">✓ 이 기간에는 없습니다</div>'; };
   paint();
@@ -41521,6 +41530,7 @@ var QMS_REV_LOG = [
     ["MAIN","🚨 검사일보 없이 재고 출고 확인 추가 — 재고현황 출고 수량보다 검사일보 분출·검수(출고NO) 수량이 적은 ORDER NO.를 찾음. MAIN 위 빨간 안내줄(최근 30일) · 🚨 일보 없는 재고출고 버튼(기간 30/90/180일·전체, 엑셀) · 출고일에 출하정지 중이던 건은 ⛔ 표시 (예: 26-752-37 미할당 출하정지 중 재고현황에만 출고)"],
     ["입출고·재고","재고확인 목록에 ⚠ 검사일보 미기재 / ⛔ 출하정지 중 출고 표시 (비고 칸)"],
     ["LOT 출하판정","소재 미할당 자동 출하정지가 할당 없이 바로 '출고 완료'가 되어 풀리면 '🚨 할당 없이 출고됨'으로 해제 사유 표시 (전에는 할당 확인으로 해제된 것처럼 보였음)"],
+    ["MAIN","🚨 일보 없는 재고출고: 분출LIST 기록(재고사용내역 = 재고분출 수량 · 납기분출내역)도 분출로 인정 (예: 26-673-6 60215-00 12-18 재고분출 2개)"],
     ["MAIN","🚨 일보 없는 재고출고: 2026-10-01 출고부터만 체크 (그 전 검사일보는 검사종합으로만 남아 있을 수 있음) · 기간 버튼 30일/90일/전체(10월~)"],
     ["MAIN","🚨 일보 없는 재고출고: 소재 미할당 정지 중 출고였어도 이후 '소재 할당 확인'으로 해제되고 지금 열린 정지가 없으면 목록에서 뺌 (예: 26-600-3) · 할당 확인 없이 출고 완료로 풀린 건(26-752-37)·손으로 건 정지는 그대로 경고"],
     ["출하정지","자동 출하정지(소재 미할당) 겹친 기록 정리: 여러 PC가 따로 맞추며 한 관리번호에 기록이 겹쳐 생기고 해제는 하나만 닫히던 문제 (예: 26-600-3 12-06 할당 확인인데 11-17 정지가 12-16 해제로 남음) → 겹친 기록은 가장 먼저 해제된 날로 하나로 합침 · 해제 시 열린 기록 모두 닫음 · 오늘 해제된 건은 오늘 다시 걸지 않음"],
