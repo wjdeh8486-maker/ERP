@@ -14696,7 +14696,19 @@ function qShareLoad_(section, cb){ var url=qShareUrl_(); if(!url){ cb(null); ret
     var obj=null; try{ obj=JSON.parse(str); }catch(e){ cb(null); return; }
     if(obj && typeof obj==="object" && !Array.isArray(obj) && obj.__chunks){
       var n=obj.__chunks, ps=[]; for(var i=0;i<n;i++) ps.push(qShareGet_(section+"#"+i));
-      Promise.all(ps).then(function(parts){ var joined=parts.join(""); var d=null; try{ d=JSON.parse(joined); }catch(e){} cb(d); }).catch(function(){ cb(null); });
+      Promise.all(ps).then(function(parts){ var joined=parts.join(""); var d=null; try{ d=JSON.parse(joined); }catch(e){}
+        if(d){ cb(d); return; }
+        // [추가 2026-12-21] 조각 수가 맞지 않으면(대표 칸 갱신 실패: 예 3조각 기록인데 실제 4조각) 뒤 조각을 더 읽어 맞춰 봄 → 맞으면 대표 칸도 고쳐 둠
+        //   (전에는 여기서 null → 다른 PC는 서버 내용을 못 읽고 자기 PC 사본만 보였음)
+        var tryN=function(k){ if(k>n+6){ console.warn("[공유저장] 조각 합치기 실패",section,n); cb(null); return; }
+          qShareGet_(section+"#"+(k-1)).then(function(p2){ if(!p2){ cb(null); return; } parts.push(p2); var j2=parts.join(""), d2=null; try{ d2=JSON.parse(j2); }catch(e){}
+            if(d2){ console.warn("[공유저장] 대표 칸 조각 수 고침",section,n,"→",k); try{ qSharePost_(url, section, JSON.stringify({ __chunks:k, len:j2.length })); }catch(_){} cb(d2); return; }
+            tryN(k+1); }); };
+        // 반대로 대표 칸이 더 많게 적혀 있으면(데이터가 줄었는데 대표 칸 갱신 실패) 앞 조각만으로 맞춰 봄
+        for(var k0=n-1;k0>=1;k0--){ var j0=parts.slice(0,k0).join(""), d0=null; try{ d0=JSON.parse(j0); }catch(e){}
+          if(d0){ console.warn("[공유저장] 대표 칸 조각 수 고침",section,n,"→",k0); try{ qSharePost_(url, section, JSON.stringify({ __chunks:k0, len:j0.length })); }catch(_){} cb(d0); return; } }
+        tryN(n+1);
+      }).catch(function(){ cb(null); });
     } else { cb(obj); }
   }); }
 /* ==================== 🎯 CTQ 분석 (검사종합 업로드 → 부적합 유형별, 전체/년/월) ==================== */
@@ -16680,6 +16692,9 @@ function sdSave_(){
   __sd.dirty=true; __sd.saveSt="saving"; sdSavePaint_(); sdCache_();
   if(typeof qShareLoad_!=="function" || typeof qShareUrl_!=="function" || !qShareUrl_()){ __sd.saveSt="fail"; sdSavePaint_(); return; }
   qShareLoad_(SD_KEY, function(v){
+    // [추가 2026-12-21] 서버 내용을 못 읽었으면 덮어쓰지 않음 — 이 PC 사본만으로 저장하면 다른 PC가 넣은 줄이 지워질 수 있음
+    if(!(v && Array.isArray(v.items)) && !__sd.forceSave){ __sd.saveSt="fail"; sdSavePaint_(); console.warn("[특별납기] 서버 읽기 실패 — 저장 보류"); return; }
+    __sd.forceSave=false;
     var items=sdMerge_(v && Array.isArray(v.items)?v.items:[], __sd.items);
     var cut=Date.now()-60*86400000; items=items.filter(function(x){ return !(x.del && (x.ts||0)<cut); });   // 60일 지난 삭제 표시는 정리
     __sd.items=items; sdCache_();
@@ -41590,6 +41605,7 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
   { rev:"10.25", date:"2026-12-21", items:[
+    ["공유 저장","여러 조각으로 나눠 저장한 값의 대표 칸 조각 수가 틀려도(특별납기 3→4조각) 뒤 조각을 더 읽어 합치고 대표 칸을 고침 — 다른 PC에서 특별납기가 안 보이던 원인 · 특별납기 저장 시 서버를 못 읽었으면 덮어쓰지 않음(다른 PC 등록분 지워짐 방지)"],
     ["특별납기","등록했는데 다른 PC에 안 보이던 문제 보완 — ① 불러올 때(⟳ 새로고침·5분마다) 이 PC에만 있는 줄을 찾아 서버에 다시 올림(알림 표시) ② 5분마다 새로 읽어 바뀐 게 있으면 MAIN 표 ⭐ 가능·☆★와 검수LIST도 바로 다시 표시"],
     ["검수LIST","⭐ 특별납기 필터 추가 — 특별납기만 / 가능일 지남·오늘 / 가능일 7일 이내 / 가능일 지정(날짜 선택) · 가능일 빠른 순 정렬 · 검색어 없이 고르면 특별납기 등록 주문 전체"],
     ["검수LIST","최종납기 칸에 ⭐ 특별납기 가능일(가능 12/24·8EA) 표시 추가 — 완료된 특별납기는 회색 ✔완료, 누르면 특별납기 관리로 이동"],
