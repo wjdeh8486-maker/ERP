@@ -16455,6 +16455,9 @@ function sdExpandOutNo_(r, dOf){   // 검사일보 출고NO → ORDER NO. 목록
 var __noIns={ k:"", L:null };
 // [추가 2026-12-21] 분출LIST 기록(재고사용내역 = 재고분출 · 납기분출내역)도 분출로 인정 — 예: 26-673-6 60215-00 분출LIST 재고분출 2개(12-18)
 var __noInsSU={ t:0, busy:false, q:{}, r:{}, dp:{} };
+// [수정 2026-12-22] 서버 재고사용내역 일시가 "Mon Dec 21 2026 11:42:56 GMT+0900" 형식이라 앞 10자를 자르면 "Mon Dec 21"로 보였음 → 날짜(YYYY-MM-DD)로 변환
+function noInsYmd_(s){ s=String(s==null?"":s).trim(); if(/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0,10); var d=new Date(s); if(!s || isNaN(d.getTime())) return s.slice(0,10);
+  return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2); }
 // [추가 2026-12-21] 확인 처리 — 이미 납품된 건처럼 고칠 수 없는 경고는 조치 내용을 적고 '확인 처리'하면 안내줄·건수에서 빠짐 (공유 저장 noInsAck)
 var __noInsAck={ t:0, m:{} };
 function noInsAckLoad_(cb){ try{ if(typeof qShareLoad_!=="function") return cb&&cb(); qShareLoad_("noInsAck", function(o){ if(o && o.m && typeof o.m==="object") __noInsAck.m=o.m; __noInsAck.t=Date.now(); __noIns.k=""; cb&&cb(); }); }catch(_){ cb&&cb(); } }
@@ -16466,7 +16469,7 @@ function noInsAck_(k, on, done, autoNote){ var who=(typeof holdWho_==="function"
 function noInsSULoad_(force){ if(__noInsSU.busy || (!force && __noInsSU.t && Date.now()-__noInsSU.t<5*60000)) return;
   var url=(typeof docmasterApiUrl==="function")?docmasterApiUrl():""; if(!url) return; __noInsSU.busy=true; var J=function(m){ return fetch(url+(url.indexOf("?")>=0?"&":"?")+"mode="+m+"&_t="+Date.now(),{cache:"no-store"}).then(function(r){ return r.json(); }).catch(function(){ return null; }); };
   Promise.all([J("readStockUse"), J("readDispatch")]).then(function(a){ var q={}, r={}, dp={}, ok=false, U=function(x){ return String(x||"").trim().toUpperCase(); };
-    if(a[0] && a[0].success && Array.isArray(a[0].rows)){ ok=true; a[0].rows.forEach(function(x){ var k=U(x.orderNo); if(!k) return; q[k]=(q[k]||0)+(Number(x.qty)||0); (r[k]=r[k]||[]).push({ date:String(x.at||"").slice(0,10), q:Number(x.qty)||0, sn:String(x.sn||"") }); }); }
+    if(a[0] && a[0].success && Array.isArray(a[0].rows)){ ok=true; a[0].rows.forEach(function(x){ var k=U(x.orderNo); if(!k) return; q[k]=(q[k]||0)+(Number(x.qty)||0); (r[k]=r[k]||[]).push({ date:noInsYmd_(x.at), q:Number(x.qty)||0, sn:String(x.sn||""), loc:String(x.loc||""), draw:String(x.oldDraw||""), name:String(x.name||"") }); }); }
     if(a[1] && a[1].success && Array.isArray(a[1].orders)){ ok=true; a[1].orders.forEach(function(o){ var k=U(o); if(k) dp[k]=1; }); }
     try{ noInsAckLoad_(); }catch(_){}
     __noInsSU.busy=false; if(!ok) return; __noInsSU={ t:Date.now(), busy:false, q:q, r:r, dp:dp }; __noIns.k=""; try{ noInsMainBanner_(); }catch(_){} })
@@ -34877,7 +34880,9 @@ function insExport(){
   var __all=insState[insType].rows||[];
   // 다운로드 기준: 검사일이 그날 OR 조치완료일이 그날 (미조치 캐리오버는 다운로드에서 제외 — 화면에는 계속 표시)
   var rows=(insDayFilter==="all")?__all:__all.filter(function(r){ return String(r.insDate||"")===insDayFilter || String(r.actDate||"")===insDayFilter; });
-  if(!rows.length){ alert("선택한 날짜에 내보낼 행이 없습니다."); return; }
+  if(!rows.length){
+    if(insType==="shipping" && insDayFilter!=="all"){ var __lw=false; try{ __lw=insExportLedger_([], insDayFilter.replace(/-/g,""), insDayFilter); }catch(e){ console.error(e); } if(__lw) return; }   // [추가 2026-12-22] 출하검사 행이 없어도 재고사용만 있으면 제품입출고현황은 받음
+    alert("선택한 날짜에 내보낼 행이 없습니다."); return; }
   // 출고NO 정규화: "124-134" → "26-124-134" (연도 없으면 현재 연도 추가)
   var yr=String(new Date().getFullYear()).slice(-2);
   rows.forEach(function(r){
@@ -34952,7 +34957,7 @@ function insExport(){
   var dtag=(insDayFilter==="all")?stamp:insDayFilter.replace(/-/g,"");
   insWriteXlsx(wb, cfg.file+"_"+dtag+".xlsx");
   if(insType==="shipping"){   // 출하검사일보 → 제품입출고현황(대장 양식)도 함께 다운로드
-    try{ insExportLedger_(rows.filter(function(r){ return insDayFilter==="all" || String(r.insDate||"")===insDayFilter; }), dtag); }catch(e){ console.error(e); }
+    try{ insExportLedger_(rows.filter(function(r){ return insDayFilter==="all" || String(r.insDate||"")===insDayFilter; }), dtag, insDayFilter); }catch(e){ console.error(e); }
   }
 }
 /* ===== 출하검사일보 → 제품 입/출고 관리 대장 양식 동시 다운로드 =====
@@ -34961,7 +34966,9 @@ function insExport(){
    · S/N이 있으면 펼쳐서 S/N 1개당 1행(수량 1), S/N이 없으면 한 행에 수량 합계
    입고일자·출고일자=검사일, 입고수량=검사수, 출고수량=양품수(없으면 검사수), 관리번호=출고 No */
 var INS_LEDGER_SN_STRIP=/^10768-/;   // 대장 S/N에서 앞 접두어를 뺄 패턴 (추가: /^(10768-|12345-)/) — 25315- 등 나머지는 그대로
-function insExportLedger_(rows, dtag){
+// [추가 2026-12-22] 분출LIST 재고사용(재고분출) 기록도 같은 날 출고 행으로 추가 — 품번·출고일자·출고수량·S/N·관리번호(ORDER NO.)·비고 '재고사용 위치'
+//   같은 ORDER NO.가 그날 출하검사일보에서 이미 출고(분출·출고NO)로 들어갔으면 중복이라 뺌
+function insExportLedger_(rows, dtag, day){
   var n=function(v){ var t=String(v==null?"":v).trim(); if(t==="") return ""; var x=Number(t); return isNaN(x)?"":x; };
   var aoa=[["제품 입/출고 관리 대장","","","","","","","","","","",""],
            ["품 번","입고 일자","S/N","입고 수량","출고 일자","출고 수량","관리번호","비 고","BOLT","기능검사","LEAK","제품사진"]];
@@ -34983,7 +34990,19 @@ function insExportLedger_(rows, dtag){
       aoa.push([ draw, d, "", ic, isOut?d:"", isOut?oc:"", outNo, note, "","","","" ]); cnt++;
     }
   });
-  if(!cnt) return;
+  try{ if(typeof __noInsSU!=="undefined"){
+    if(!__noInsSU.t && typeof noInsSULoad_==="function") noInsSULoad_(true);   // 아직 안 불러왔으면 다음 번을 위해 불러 둠
+    var U=function(x){ return String(x||"").trim().toUpperCase(); }, done={};
+    rows.forEach(function(r){ var seg=String(r.seg||""), on=String(r.outNo||"").trim(); if(!(/분출/.test(seg) || on)) return;
+      ((typeof insplistExpandOutNo_==="function")?insplistExpandOutNo_(on):on.split(/[,\/\n]+/)).forEach(function(o){ if(String(o).trim()) done[U(o)]=1; }); });
+    var su=[]; Object.keys(__noInsSU.r||{}).forEach(function(k){ (__noInsSU.r[k]||[]).forEach(function(x){ if(day && day!=="all" && x.date!==day) return; su.push({ k:k, x:x }); }); });
+    su.sort(function(a,b){ return String(a.x.date).localeCompare(String(b.x.date)) || String(a.x.draw).localeCompare(String(b.x.draw)); });
+    su.forEach(function(e){ var x=e.x; if(done[e.k] || !(Number(x.q)>0)) return;
+      var nt="재고사용"+(x.loc?" "+x.loc:""), sns=String(x.sn||"").trim()?insExpandSN_(x.sn):[];
+      if(sns.length===Number(x.q)) sns.forEach(function(y){ aoa.push([ x.draw, "", String(y.sn).replace(INS_LEDGER_SN_STRIP,""), "", x.date, 1, e.k, nt, "","","","" ]); cnt++; });
+      else { aoa.push([ x.draw, "", String(x.sn||""), "", x.date, Number(x.q), e.k, nt, "","","","" ]); cnt++; } });
+  } }catch(e){ console.error(e); }
+  if(!cnt) return false;
   var ws=XLSX.utils.aoa_to_sheet(aoa);
   ws["!merges"]=[{s:{r:0,c:0},e:{r:0,c:11}}];
   ws["!cols"]=[{wch:16},{wch:12},{wch:14},{wch:9},{wch:12},{wch:9},{wch:16},{wch:26},{wch:9},{wch:9},{wch:9},{wch:10}];
@@ -34997,6 +35016,7 @@ function insExportLedger_(rows, dtag){
   } }
   var wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "제품입출고현황");
   insWriteXlsx(wb, "제품입출고현황_"+dtag+".xlsx");
+  return true;
 }
 /* ==================== 📋 마스터 양식(붙여넣기용) 내보내기 ==================== */
 // 검사 일보 → 검사종합(마스터) 시트 컬럼 순서대로. 탭에 따라 여러 시트로 나눠 담는다.
@@ -41604,6 +41624,10 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
    수정할 때마다 맨 위에 한 줄(또는 새 REV) 추가 + QMS_BUILD·배지 번호 올림.
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
+  { rev:"10.25", date:"2026-12-22", items:[
+    ["검사","출하검사일보 [엑셀 다운로드] 때 같이 받는 제품입출고현황에 분출LIST 재고사용(재고분출)도 출고 행으로 추가 — 품번·출고일자·출고수량·S/N·관리번호·비고 '재고사용 위치' · 그날 출하검사일보에서 이미 출고로 들어간 ORDER NO.는 중복이라 뺌 · 출하검사 행이 없어도 재고사용만 있으면 받음"],
+    ["MAIN","🚨 일보 없는 재고출고: 분출LIST 재고분출 날짜가 'Mon Dec 21'처럼 보이던 것을 2026-12-21 형식으로 표시"]
+  ]},
   { rev:"10.25", date:"2026-12-21", items:[
     ["공유 저장","여러 조각으로 나눠 저장한 값의 대표 칸 조각 수가 틀려도(특별납기 3→4조각) 뒤 조각을 더 읽어 합치고 대표 칸을 고침 — 다른 PC에서 특별납기가 안 보이던 원인 · 특별납기 저장 시 서버를 못 읽었으면 덮어쓰지 않음(다른 PC 등록분 지워짐 방지)"],
     ["특별납기","등록했는데 다른 PC에 안 보이던 문제 보완 — ① 불러올 때(⟳ 새로고침·5분마다) 이 PC에만 있는 줄을 찾아 서버에 다시 올림(알림 표시) ② 5분마다 새로 읽어 바뀐 게 있으면 MAIN 표 ⭐ 가능·☆★와 검수LIST도 바로 다시 표시"],
