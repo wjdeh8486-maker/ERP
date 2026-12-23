@@ -5920,9 +5920,9 @@ function rebuildStockPreShipMapIfNeeded(){
     stockPreShipMap[iv.ctrlNo] = (stockPreShipMap[iv.ctrlNo]||0) + (Number(iv.outQty)||0);
   });
   // [추가 2026-12-14] 출하검사 일보 '분출'(출고NO) 수량도 선출고로 — 재고현황 업로드 전에도 출고로 보이게
-  //   같은 출고를 두 곳에 적은 것이라 더하지 않고 ORDER NO.마다 큰 값 사용 (업로드 후 두 번 안 셈)
+  //   같은 출고를 두 곳에 적은 것이라 sdOutTotals_가 입출고에 이미 있는 수량을 뺀 나머지만 더함 (업로드 후 두 번 안 셈)
   try{ if(typeof sdOutTotals_==="function"){ var __so=sdOutTotals_()||{}; window.__mainShipKey=(typeof __sdOut!=="undefined"&&__sdOut)?__sdOut.k:"";
-    Object.keys(__so).forEach(function(o){ var sh=Number(__so[o]&&__so[o].ship)||0; if(sh<=0) return; var k=String(o).trim(); if(!k) return; if(sh>(stockPreShipMap[k]||0)) stockPreShipMap[k]=sh; }); } }catch(_){}
+    Object.keys(__so).forEach(function(o){ var sh=Number(__so[o]&&__so[o].ship)||0; if(sh<=0) return; var k=String(o).trim(); if(!k) return; stockPreShipMap[k]=(stockPreShipMap[k]||0)+sh; }); } }catch(_){}
 }
 // [추가 2026-12-14] 출하검사 일보(이 기기·공유본)가 바뀌면 MAIN 상태 다시 계산
 function mainShipLogChanged_(){ try{ if(typeof sdOutTotals_!=="function") return false; sdOutTotals_(); var k=(typeof __sdOut!=="undefined"&&__sdOut)?__sdOut.k:""; if(window.__mainShipKey!==undefined && k!==window.__mainShipKey){ markMainStatusDirty(); return true; } }catch(_){} return false; }
@@ -16324,7 +16324,10 @@ function sdWashPart_(x){ var q=(typeof cleanQtyFor_==="function")?cleanQtyFor_(x
   var o=String(x.ord||"").trim(); if(!o) return 0; var L=__sd.items.filter(function(y){ return y && !y.del && String(y.ord||"").trim()===o; });
   L.sort(function(a,b){ var p=a.avail||"9999", r=b.avail||"9999"; return p<r?-1:(p>r?1:String(a.due||"").localeCompare(String(b.due||""))); });
   var cum=0; for(var i=0;i<L.length;i++){ var n=Number(L[i].qty)||0; if(L[i]===x) return Math.max(0, Math.min(n, q-cum)); cum+=n; } return 0; }
-function sdWashOk_(x){ if(!sdWashDone_(x.ord)) return false; var q=(typeof cleanQtyFor_==="function")?cleanQtyFor_(x.ord):null; if(q) return sdWashSplitDone_(x); return !sdSplit_(x.ord); }   // [수정] 세정 수량을 알면 한 줄짜리도 수량으로 판정 (3개 중 2개 세정 → 미완료)
+function sdWashOk_(x){ if(!sdWashDone_(x.ord)) return false; var q=(typeof cleanQtyFor_==="function")?cleanQtyFor_(x.ord):null; if(q) return sdWashSplitDone_(x); if(sdSplit_(x.ord)) return false;
+  var __o=sdOutQtyFast_(x.ord); return !(__o>0 && __o<(Number(x.qty)||0)); }   // [수정 2026-12-23] 세정LIST에 수량이 없을 때 출고가 주문보다 적으면 미완료 (예: 26-426-12 39개 중 15개)
+var __sdOutFast={ t:0, m:null };
+function sdOutQtyFast_(ord){ try{ if(!__sdOutFast.m || Date.now()-__sdOutFast.t>2000) __sdOutFast={ t:Date.now(), m:sdOutTotals_() }; var t=__sdOutFast.m[String(ord||"").trim()]; return t?((Number(t.stock)||0)+(Number(t.ship)||0)):0; }catch(_){ return 0; } }   // [수정] 세정 수량을 알면 한 줄짜리도 수량으로 판정 (3개 중 2개 세정 → 미완료)
 function sdDone_(x){ return !!(x && (x.done || sdAutoDone_(x.ord) || sdWashOk_(x))); }
 /* [추가] 자동 완료 기준 = 실제 출고: 재고 출고(관리번호) + 출하검사 일보 분출(출고NO). MAIN 납품완료는 늦게 들어와 보조로만 둠
    · 같은 관리번호가 여러 줄이면 가능일자 빠른 줄부터 채움 · 이미 완료한 줄 수량은 먼저 뺌
@@ -16360,7 +16363,8 @@ function sdOutTotals_(){
   var key=iv.length+"|"+rows.length+"|"+md.length+"|"+(rows.length?JSON.stringify(rows.map(function(r){ return [r.outNo,r.goodCnt,r.insCnt,r.seg,r.note]; })).length:0);
   if(__sdOut.k===key && __sdOut.iv===iv) return __sdOut.m;
   var m={}, stSn={}, g=function(o){ return m[o]||(m[o]={ stock:0, ship:0 }); };
-  iv.forEach(function(r){ var o=String(r.ctrlNo||"").trim(), q=Number(r.outQty)||0; if(!o || q<=0) return; g(o).stock+=q;
+  var gross={}, noSn={}, snAdd={};   // [수정 2026-12-23] gross=일보 분출 전체 · noSn=입출고 출고 중 S/N 없는 것 있음 · snAdd=S/N으로 입출고에 없는 것이 확인된 일보 수량
+  iv.forEach(function(r){ var o=String(r.ctrlNo||"").trim(), q=Number(r.outQty)||0; if(!o || q<=0) return; g(o).stock+=q; if(!String(r.sn||"").trim()) noSn[o]=1;
     if(r.sn) String(r.sn).split(/[,\n\/]+/).forEach(function(t){ (typeof insplistSnNums_==="function"?insplistSnNums_(t):[]).forEach(function(n){ (stSn[o]=stSn[o]||{})[n]=1; }); }); });
   var qty={}; md.forEach(function(r){ var o=String(r.orderNo||"").trim(); if(o) qty[o]=(qty[o]||0)+(Number(r.qty)||0); });   // [수정] 같은 ORDER NO. 여러 줄은 합계
   var used={}, bad=[], det={};   // det: ORDER NO.별 일보 분출 상세 (분출·재고 대조용)
@@ -16383,9 +16387,11 @@ function sdOutTotals_(){
     var sns=[]; String(r.sn||"").split(/[,\n\/]+/).forEach(function(t){ (typeof insplistSnNums_==="function"?insplistSnNums_(t):[]).forEach(function(n){ sns.push(n); }); });
     for(var i=0;i<outs.length && cnt>0;i++){ var o=outs[i];
       if(!drawOk(o, rd)){ bad.push({ date:String(r.insDate||"").slice(0,10), draw:String(r.draw||""), outNo:String(r.outNo||""), order:o, mainDraw:Object.keys(dOf[o]).join(" / "), qty:cnt }); continue; }   // 도번 불일치 → 안 셈
-      if(sns.length && stSn[o] && sns.every(function(n){ return stSn[o][n]; })){ detPush(o, r, Math.min(cnt, sns.length)||cnt, sns, true); continue; }   // 같은 S/N이 재고 출고로 이미 잡힘 → 두 번 안 셈
+      if(sns.length && stSn[o] && sns.every(function(n){ return stSn[o][n]; })){ gross[o]=(gross[o]||0)+cnt; g(o); detPush(o, r, Math.min(cnt, sns.length)||cnt, sns, true); continue; }   // 같은 S/N이 재고 출고로 이미 잡힘 → 두 번 안 셈
       var room=(outs.length===1)?cnt:Math.max(0,(qty[o]||0)-(used[o]||0)), take=Math.min(room,cnt);
-      if(take>0){ g(o).ship+=take; used[o]=(used[o]||0)+take; cnt-=take; detPush(o, r, take, sns, false); } } });
+      if(take>0){ g(o); gross[o]=(gross[o]||0)+take; if(sns.length && !noSn[o]) snAdd[o]=(snAdd[o]||0)+take; used[o]=(used[o]||0)+take; cnt-=take; detPush(o, r, take, sns, false); } } });
+  // ship = 입출고에 아직 없는 일보 분출 수량 (S/N이 없으면 큰 값 기준 — 10개를 두 곳에 적어도 20개로 세지 않음)
+  Object.keys(m).forEach(function(o){ m[o].ship=Math.max(0, (gross[o]||0)-m[o].stock, Math.min(snAdd[o]||0, qty[o]>0?Math.max(0, qty[o]-m[o].stock):1e9)); });
   __sdOut={ k:key, iv:iv, rows:rows, m:m, bad:bad, det:det }; return m;
 }
 /* ===== 🔎 분출·재고 대조 (2026-12-18) =====
@@ -36616,6 +36622,13 @@ function insGuideUsedEnsure_(){ var t=Date.now(); if(window.__insUsedAt && t-win
   try{ if(typeof insplistLoadUsedNotes_!=="function") return; insplistLoadUsedNotes_(function(){ var fin=function(){ try{ __insUrgC={}; var ae=document.activeElement, typing=ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName);
       if(!typing && typeof insType!=="undefined" && insType==="shipping" && typeof insRender==="function"){ var v=document.getElementById("view-insrep"); if(v && v.classList.contains("active")) insRender(); } }catch(_){} };
     if(typeof insplistLoadPreShip_==="function") insplistLoadPreShip_(fin); else fin(); }); }catch(_){} }
+// [수정 2026-12-23] 남은 수량 = 주문 − max(선출고, 일보에 넣은 수량). 선출고에 일보 '분출'이 이미 들어 있어 전에는 두 번 뺐음 (예: 26-426-12)
+function insGuideTot_(exceptRi){ var m={}, me=null; try{ me=(exceptRi!=null && insState.shipping.rows[exceptRi])||null; }catch(_){}
+  try{ sdShipRows_().forEach(function(r){ if(!r || r===me || (me && me._id && r._id===me._id) || (typeof insIsReinsp_==="function" && insIsReinsp_(r))) return; if(!String(r.outNo||"").trim()) return;
+    var L=insplistExpandOutNo_(r.outNo), c=Number(r.goodCnt||r.insCnt||0)||0; if(L.length) m[L[L.length-1]]=(m[L[L.length-1]]||0)+c; }); }catch(_){}
+  m.__me=me; return m; }
+function insGuideLeft_(o, T){ var own=0, me=T.__me; if(me && /분출/.test(String(me.seg||""))){ var L=insplistExpandOutNo_(me.outNo||""); if(L.length===1 && L[0]===o.no) own=Number(me.goodCnt||me.insCnt||0)||0; }
+  return Math.max(0, o.qty-Math.max(Math.max(0, o.qty-o.rest-own), T[o.no]||0)); }
 function insGuideRows_(draw, ri){
   var D=insNormDraw_(draw), md=(typeof mainData!=="undefined"&&mainData)||[]; if(!D || !md.length) return null;
   insGuideUsedEnsure_();
@@ -36623,7 +36636,7 @@ function insGuideRows_(draw, ri){
   var t=(typeof insplistToday_==="function")?insplistToday_():new Date().toISOString().slice(0,10), W=insGuideWeek_(), sdI=(typeof ofSdIndex_==="function")?ofSdIndex_():{}, insp=(typeof dispatchInspProjSet_==="function")?dispatchInspProjSet_():{};
   var inspDay={}; try{ (schedEvents||[]).forEach(function(e){ var x=String(e.text||""); if(x.indexOf("검수")<0) return; var m=x.match(/([A-Za-z]{1,4}\d[\w\-]*)/); if(!m) return; var k=dispatchProjBase_(m[1]), dt=String(e.date||"").slice(0,10); if(dt && (!inspDay[k] || Math.abs(Date.parse(dt)-Date.parse(t))<Math.abs(Date.parse(inspDay[k])-Date.parse(t)))) inspDay[k]=dt; }); }catch(_){}
   var disp={}; try{ var ship=(typeof __dispatchShip!=="undefined"&&__dispatchShip)?__dispatchShip:[]; (function(){ var DR=insGuideDispRange_(); return dispatchBuildRows_(DR.s, DR.e, draw, ship)||[]; })().forEach(function(r){ if(insNormDraw_(r.oldDraw)===D) disp[String(r.orderNo||"").trim()]=1; }); }catch(_){}
-  var out=[];
+  var out=[]; try{ mainShipLogChanged_(); }catch(_){}
   md.forEach(function(r){ if(insNormDraw_(r.oldDrawingNo)!==D) return; var q=Number(r.qty)||0; if(q<=0) return;
     var st=""; try{ st=computeProductStatus(r)||""; }catch(_){} if(/완료|출고/.test(st)) return;
     var shp=0; try{ shp=Math.max(0, Math.min(q, Number(computeStockPreShip(r))||0)); }catch(_){} if(q-shp<=0) return;
@@ -36649,16 +36662,16 @@ function insGuideRows_(draw, ri){
   var byNo={}, merged=[]; out.forEach(function(o){ var m=byNo[o.no]; if(!m){ byNo[o.no]=o; merged.push(o); return; } m.qty+=o.qty; m.rest+=o.rest; m.urg=m.urg||o.urg; m.rank=Math.min(m.rank,o.rank); m.noMat=m.noMat||o.noMat; o.tags.forEach(function(g){ if(!m.tags.some(function(x){ return x[0]===g[0]; })) m.tags.push(g); }); });
   out=merged;
   // [추가] 오늘 다른 행에 이미 넣은 만큼 빼기 → 다 찬 관리번호는 '지정됨'으로 (빨간 표시·추천에서 제외)
-  var TK=insGuideTaken_(ri); out.forEach(function(o){ var tq=Math.min(o.rest, TK.q[o.no]||0); o.taken=tq; o.takenRows=TK.rows[o.no]||[]; o.left=o.rest-tq; if(o.left<=0){ o.full=true; o.urg=false; o.rank=9; } });
+  var TK=insGuideTaken_(ri), TT=insGuideTot_(ri); out.forEach(function(o){ var tq=Math.min(o.qty, TK.q[o.no]||0); o.takenRows=TK.rows[o.no]||[]; o.taken=o.takenRows.length?tq:0; o.left=insGuideLeft_(o, TT); if(o.left<=0){ o.full=true; o.urg=false; o.rank=9; } });
   out.sort(function(a,b){ return a.rank-b.rank || String(a.sd||a.due||"9999").localeCompare(String(b.sd||b.due||"9999")) || a.no.localeCompare(b.no); });
   return out; }
 // [추가] 출고No를 안 정한 행 → 그 도번에 미납·검수·분출 건이 있으면 출고No 칸을 빨갛게 (1분 캐시)
 var __insUrgC={};
 function insGuideUrgent_(draw, ri){ var D=insNormDraw_(draw); if(!D) return []; var n=(typeof mainData!=="undefined"&&mainData)?mainData.length:0, base=__insUrgC[D];
   if(!base || base.n!==n || Date.now()-base.t>=60000){ base={ t:Date.now(), n:n, L:insGuideRows_(draw, "__none__")||[] }; __insUrgC[D]=base; }   // MAIN 계산은 1분 캐시, 오늘 지정분은 매번 반영
-  var TK=insGuideTaken_(ri); return base.L.filter(function(o){ var left=(o.rest||0)-Math.min(o.rest||0, TK.q[o.no]||0); return o.urg && left>0 && !(o.taken>0 && o.left<=0); }).filter(function(o){ return !((TK.q[o.no]||0)>=o.rest); }); }
+  var TT=insGuideTot_(ri); return base.L.filter(function(o){ return o.urg && insGuideLeft_(o, TT)>0; }); }
 function insDrawGuide_(draw, ri, urgOnly){
-  if(typeof insType!=="undefined" && (insType!=="shipping" || !insPackOn_())) return; var D=insNormDraw_(draw);   // [수정 2026-12-23] 출고No는 포장 화면에서 지정 if(!D) return;
+  if(typeof insType!=="undefined" && (insType!=="shipping" || !insPackOn_())) return; var D=insNormDraw_(draw); if(!D) return;   // [수정 2026-12-23] 출고No는 포장 화면에서 지정
   if(urgOnly){ var o0=document.getElementById("ins-guide"); if(o0) o0.remove(); }
   var old=document.getElementById("ins-guide"); if(old && old.getAttribute("data-d")===D && String(window.__insGuideRi)===String(ri) && Date.now()-(+old.getAttribute("data-t")||0)<1500) return;   // 같은 도번 연속 호출(Enter+change) 중복 방지
   var L=insGuideRows_(draw, ri); if(old) old.remove(); if(L===null) return; if(urgOnly) L=L.filter(function(o){ return o.urg; });
@@ -41834,6 +41847,8 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
   { rev:"10.25", date:"2026-12-23", items:[
+    ["특별납기","세정LIST에 수량이 없어도 출고가 주문보다 적으면 완료로 표시하지 않음 (예: 26-426-12 39개 중 일부만 분출)"],
+    ["MAIN","출고 수량: 검사일보 분출과 재고현황 출고를 두 번 세지 않음 (특별납기·MAIN 선출고·출고No 안내의 남은 수량)"],
     ["검사 일보","출하검사를 두 화면으로 분리 — 🧾 출하검사(검사 결과) / 📦 포장(재고·분출·검수, 출고No, 라벨). 기록은 한 줄 그대로 · 검사자가 공유저장하면 양품이 '포장 대기'로 자동 표시 (12-23 검사분부터) · 메뉴: 재고/분출 → 포장(재고·분출)"],
     ["포장","포장일·포장자 자동 기록(구글시트 검사_출하에 두 칸 추가) · ✂ 나누기(일부 분출 + 나머지 재고, S/N 선택) · 90초마다 새로 읽기 · 휴대폰은 카드 보기 · 📥 포장일 기준 입출고(별도 파일)"],
     ["검사 일보","검사일보 엑셀·붙여넣기용(검사종합 업로드용)·제품입출고현황 다운로드는 양식·칸·담기는 행 모두 기존 그대로"],
