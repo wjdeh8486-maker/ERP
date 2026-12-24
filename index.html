@@ -2617,6 +2617,7 @@ var QMS_GS_URL = "https://script.google.com/macros/s/AKfycbyGUt0yGmidzisFSPjwb2X
         <button id="main-reqFormBtn" type="button" disabled>📋 검사요청서 (0)</button>
         <button id="main-reqClearBtn" type="button" disabled>✕ 선택 해제</button>
         <button type="button" id="main-coaFindBtn" class="btn-plain" style="background:#5B3EAE;color:#fff;border-color:#5B3EAE;font-weight:700;" title="성적서 폴더에서 파일 이름(도번·S/N)으로 찾아 복사 · 엑셀을 PDF로 변환" onclick="if(typeof coaFindOpen_==='function') coaFindOpen_();">📂 엑셀+PDF 변환</button>
+        <button type="button" id="main-dueReqBtn" class="btn-plain" style="background:#0B7A8A;color:#fff;border-color:#0B7A8A;font-weight:700;" title="고객사 납기 단축요청 엑셀을 넣으면 QMS 최종납기와 변동 기간을 채워 저장" onclick="dqOpen_()">📅 납기 요청 엑셀</button>
         <button type="button" id="main-shipXBtn" class="btn-plain" title="검사일보 분출(출고NO)과 재고현황 출고(관리번호)가 서로 다른 ORDER NO.로 들어간 건을 찾습니다" onclick="if(typeof shipXOpen_==='function') shipXOpen_();">🔎 분출·재고 대조</button>
         <button type="button" id="main-noInsBtn" class="btn-plain" title="재고현황에서 출고했는데 검사일보에 분출·검수 기록이 없는 건 (출하정지 중 출고 포함)" onclick="if(typeof noInsOpen_==='function') noInsOpen_(30);">🚨 일보 없는 재고출고</button>
       </div>
@@ -35659,11 +35660,13 @@ function insNoteKey_(note){ note=String(note||"").replace(/\s/g,""); if(!note) r
   if(note.indexOf("치수")>=0) return "d_tol";
   return "d_etc"; }
 // 한 행을 개별 S/N 행들로 펼친다. 부적합은 (주석) 붙은 S/N에만 배정. 애매하면 원행 유지.
-function insExpandRow_(r){
+//   part: 어느 시트용인지 — out 외관·출하(검사수) · tap 체결란(체결수) · dim 치수(검사수) · fn 기능(기능검사수). 없으면 세 수량 모두 확인
+function insExpandRow_(r, part){
   var items=insExpandSN_(r&&r.sn); if(items.length===0) return [r];
   if(items.length===1){ if(items[0].sn===String(r&&r.sn||"")) return [r]; var one={}; for(var kk in r) one[kk]=r[kk]; one.sn=items[0].sn; return [one]; }
   // [추가 2026-12-22] 검사수·체결수·기능검사수가 S/N 개수와 다르면 펼치지 않음 — S/N마다 1로 나누면 수량이 줄거나 늘어남 (예: 12-10 60215-00 검사수 7 · S/N 5개 → 5로 줄었음)
-  if([r.insCnt, r.tapCnt, r.fnCnt].map(insMInt_).some(function(v){ return v>0 && v!==items.length; })) return [r];
+  // [수정 2026-12-24] 그 시트에 쓰는 수량만 비교 — 외관 9 · 체결 6이면 외관은 S/N 9줄로 펼치고 체결란만 원래 한 줄 (전에는 외관까지 한 줄로 나왔음)
+  if((part==="tap"?[insMInt_(r.tapCnt)>0?r.tapCnt:r.insCnt]:part==="fn"?[r.fnCnt]:part?[r.insCnt]:[r.insCnt, r.tapCnt, r.fnCnt]).map(insMInt_).some(function(v){ return v>0 && v!==items.length; })) return [r];
   var origDef=insMDefects_(r); var fnBad=insMInt_(r.fnBad);
   var annotated=items.filter(function(it){ return insNoteKey_(it.note); }).length;
   var useAnno = annotated>0;
@@ -35699,21 +35702,21 @@ function insExpandRow_(r){
 }
 function insExportMaster(expand){
   if(typeof XLSX==="undefined"){ alert("엑셀 라이브러리를 불러오는 중입니다. 잠시 후 다시 시도하세요."); return; }
-  var EX=function(r){ return expand?insExpandRow_(r):[r]; };
+  var EX=function(r, part){ return expand?insExpandRow_(r, part):[r]; };
   function rowsFor(t){ var a=(insState[t]&&insState[t].rows)||[]; return (insDayFilter==="all")?a:a.filter(function(r){ return String(r.insDate||"")===insDayFilter || String(r.actDate||"")===insDayFilter; }); }
   function ctxFor(t){ var m=insMetaByType[t]||{}; return { insp:m.inspector||"", byDate:m.inspByDate||{} }; }
   var inc=rowsFor("incoming"), shp=rowsFor("shipping"), mS=rowsFor("measureS"), mL=rowsFor("measureL");
   var CIN=ctxFor("incoming"), CSH=ctxFor("shipping"), CMS=ctxFor("measureS"), CML=ctxFor("measureL");
   // 4개 마스터 시트 구성 (모든 유형에서 모아서)
-  var aoaOut=[_COL_OUT]; inc.filter(function(r){ return insMInt_(r.insCnt)>0; }).forEach(function(r){ EX(r).forEach(function(er){ aoaOut.push(_rowOut(er,CIN)); }); });   // 검사수 0(공정검사만 한 줄·빈 줄)은 외관 시트에서 제외 — 공정검사 시트에는 그대로 나옴
+  var aoaOut=[_COL_OUT]; inc.filter(function(r){ return insMInt_(r.insCnt)>0; }).forEach(function(r){ EX(r,"out").forEach(function(er){ aoaOut.push(_rowOut(er,CIN)); }); });   // 검사수 0(공정검사만 한 줄·빈 줄)은 외관 시트에서 제외 — 공정검사 시트에는 그대로 나옴
   var aoaProc=[_COL_PROC];
-  mS.filter(function(r){ return insMInt_(r.insCnt)>0; }).forEach(function(r){ EX(r).forEach(function(er){ aoaProc.push(_rowProcDim(er,CMS)); }); });
-  mL.filter(function(r){ return insMInt_(r.insCnt)>0; }).forEach(function(r){ EX(r).forEach(function(er){ aoaProc.push(_rowProcDim(er,CML)); }); });
-  inc.filter(function(r){ return !!r.tap; }).forEach(function(r){ EX(r).forEach(function(er){ aoaProc.push(_rowProcTap(er,CIN)); }); });
+  mS.filter(function(r){ return insMInt_(r.insCnt)>0; }).forEach(function(r){ EX(r,"dim").forEach(function(er){ aoaProc.push(_rowProcDim(er,CMS)); }); });
+  mL.filter(function(r){ return insMInt_(r.insCnt)>0; }).forEach(function(r){ EX(r,"dim").forEach(function(er){ aoaProc.push(_rowProcDim(er,CML)); }); });
+  inc.filter(function(r){ return !!r.tap; }).forEach(function(r){ EX(r,"tap").forEach(function(er){ aoaProc.push(_rowProcTap(er,CIN)); }); });
   var aoaFunc=[_COL_FUNC];
-  mS.filter(_hasFunc).forEach(function(r){ EX(r).forEach(function(er){ aoaFunc.push(_rowFunc(er,CMS)); }); });
-  mL.filter(_hasFunc).forEach(function(r){ EX(r).forEach(function(er){ aoaFunc.push(_rowFunc(er,CML)); }); });
-  var aoaShip=[_COL_SHIP]; shp.forEach(function(r){ EX(r).forEach(function(er){ aoaShip.push(_rowShip(er,CSH)); }); });
+  mS.filter(_hasFunc).forEach(function(r){ EX(r,"fn").forEach(function(er){ aoaFunc.push(_rowFunc(er,CMS)); }); });
+  mL.filter(_hasFunc).forEach(function(r){ EX(r,"fn").forEach(function(er){ aoaFunc.push(_rowFunc(er,CML)); }); });
+  var aoaShip=[_COL_SHIP]; shp.forEach(function(r){ EX(r,"out").forEach(function(er){ aoaShip.push(_rowShip(er,CSH)); }); });
   var wb=XLSX.utils.book_new(); var summary=[];
   function add(name, aoa){
     if(aoa.length<2) return;
@@ -42195,11 +42198,88 @@ window.addEventListener("popstate", function(e){ var st=e.state; if(!st || st.qm
 setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
 </script>
 <script>
+/* ==================== 📅 납기 단축요청 엑셀 (2026-12-24) ====================
+   고객사가 보낸 엑셀(PROJECT · 입고 요청일)을 넣으면 '납기일정' 칸에 QMS 최종납기, 옆 칸에 변동 기간을 채워 새 파일로 저장
+   · PROJECT 비교: 대소문자·공백 무시, 뒤에 붙는 -PM/-TM/-BJM/-SPARE KIT 등은 같은 PROJECT로 봄 · 납품완료 주문은 제외
+   · 최종납기가 여러 개면 ORDER가 가장 많은 날짜를 기본으로 (화면에서 바꿀 수 있음) · MAIN 데이터는 읽기만 함 */
+var __dq=null;
+function dqIso_(v){ if(v==null||v==="") return ""; if(typeof v==="object" && !(v instanceof Date)) v=("result" in v)?v.result:(v.richText?v.richText.map(function(x){ return x.text; }).join(""):(v.text||""));
+  if(v instanceof Date) return isNaN(v)?"":v.toISOString().slice(0,10);
+  var m=String(v==null?"":v).trim().match(/^(\d{4})\s*[-.\/년]\s*(\d{1,2})\s*[-.\/월]\s*(\d{1,2})/); if(!m) return "";
+  var s=m[1]+"-"+("0"+m[2]).slice(-2)+"-"+("0"+m[3]).slice(-2), d=new Date(s+"T00:00:00Z"); return (isNaN(d)||d.toISOString().slice(0,10)!==s)?"":s; }
+function dqTxt_(c){ if(c.isMerged && c.master!==c) return ""; var v=c.value; if(v==null) return ""; if(v instanceof Date) return dqIso_(v); if(typeof v==="object") v=("result" in v)?v.result:(v.richText?v.richText.map(function(x){ return x.text; }).join(""):(v.text||"")); return String(v==null?"":v).trim(); }
+function dqDays_(a,b){ return Math.round((Date.parse(a+"T00:00:00Z")-Date.parse(b+"T00:00:00Z"))/86400000); }
+function dqLabel_(n){ return n<0?"▼ "+(-n)+"일 단축":(n>0?"▲ "+n+"일 여유":"변동 없음"); }
+// 머리글에서 PROJECT · 요청일 · 납기일정 칸 찾기
+function dqParse_(wb){ var hit=null;
+  wb.worksheets.forEach(function(ws){ if(hit) return; for(var r=1; r<=Math.min(ws.rowCount,30) && !hit; r++) for(var c=1; c<=ws.columnCount; c++) if(/^(project|프로젝트)(\s*no\.?)?$/i.test(dqTxt_(ws.getCell(r,c)))){ hit={ ws:ws, hr:r, pc:c }; break; } });
+  if(!hit) return null; var ws=hit.ws, first=0;
+  for(var r=hit.hr+1; r<=ws.rowCount; r++) if(dqTxt_(ws.getCell(r,hit.pc))){ first=r; break; }
+  if(!first) return null;
+  for(var c=1; c<=ws.columnCount; c++){ if(c===hit.pc) continue; var t=""; for(var h=hit.hr; h<first; h++) t+=" "+dqTxt_(ws.getCell(h,c)); if(!hit.rc && /요청/.test(t)) hit.rc=c; else if(!hit.dc && /납기/.test(t)) hit.dc=c; }
+  if(!hit.rc) return null;
+  var free=function(c){ for(var r=1; r<=ws.rowCount; r++) if(dqTxt_(ws.getCell(r,c))) return false; return true; }, next=function(c){ while(!free(c)) c++; return c; };
+  if(!hit.dc) hit.dc=next(Math.max(hit.pc,hit.rc)+1);
+  hit.vc=next(hit.dc+1); hit.nc=next(hit.vc+1); hit.first=first; hit.rows=[];
+  for(var r2=first; r2<=ws.rowCount; r2++){ var p=dqTxt_(ws.getCell(r2,hit.pc)); if(p) hit.rows.push({ r:r2, p:p, req:dqIso_(ws.getCell(r2,hit.rc).value) }); }
+  return hit; }
+function dqMatch_(rows){ var N=function(x){ return String(x==null?"":x).replace(/\s+/g,"").toUpperCase(); };
+  var md=((typeof mainData!=="undefined"&&mainData)||[]).filter(function(r){ return (Number(r.qty)||0)>0; }).map(function(r){ return { v:N(r.vendor), r:r }; });
+  rows.forEach(function(x){ var k=N(x.p), L=md.filter(function(m){ return m.v===k || m.v.indexOf(k+"-")===0; }), by={}; x.open=0; x.noDue=0; x.all=L.length; x.nos={};
+    L.forEach(function(m){ var r=m.r; if(r.shipped==="납품완료") return; x.open++; x.nos[String(r.orderNo||"").replace(/-\d+$/,"")]=1; var d=dqIso_(r.dueDate); if(!d){ x.noDue++; return; } by[d]=(by[d]||0)+1; });
+    x.dues=Object.keys(by).map(function(d){ return { d:d, n:by[d] }; }).sort(function(a,b){ return b.n-a.n || (a.d<b.d?1:-1); }); x.due=x.dues.length?x.dues[0].d:""; }); }
+function dqNote_(x){ if(!x.all) return "QMS 미등록"; if(!x.open) return "전량 납품완료"; var a=[]; if(!x.due) a.push("최종납기 미정");
+  if(!x.req) a.push("요청일 확인 필요");
+  var o=x.dues.filter(function(y){ return y.d!==x.due; }).sort(function(p,q){ return p.d<q.d?-1:1; }); if(o.length) a.push("다른 납기: "+o.map(function(y){ return y.d+" "+y.n+"건"; }).join(", ")); if(x.noDue && x.due) a.push("납기 미정 "+x.noDue+"건"); return a.join(" · "); }
+function dqOpen_(){ var E=qmsEsc_; __dq=null;
+  var ov=dvPop_("dq-ov", 980, '<div class="sd-ph"><b>📅 납기 단축요청 엑셀</b><button type="button" data-x="close">닫기 ✕</button></div>'
+    +'<div style="padding:12px 14px;overflow:auto;"><label id="dq-drop" style="display:block;border:2px dashed #98A2B3;border-radius:10px;padding:18px 12px;text-align:center;cursor:pointer;color:#344054;"><b>고객사 엑셀을 여기에 끌어다 놓거나 눌러서 선택</b><div style="margin-top:4px;color:#475467;">PROJECT와 입고 요청일이 있는 .xlsx 파일 — 원본은 바뀌지 않습니다</div><input type="file" id="dq-file" accept=".xlsx" style="display:none;"></label><div id="dq-body" style="margin-top:12px;"></div></div>'
+    +'<div id="dq-foot" style="display:none;padding:10px 14px;border-top:1px solid #EAECF0;gap:10px;flex-wrap:wrap;align-items:center;"><label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="dq-note" checked> 비고 칸도 넣기 (다른 납기·미등록)</label><button type="button" id="dq-save" class="sd-btn pri" style="margin-left:auto;">⬇ 작성한 엑셀 저장</button></div>');
+  ov.querySelector('[data-x="close"]').addEventListener("click", function(){ ov.remove(); });
+  var dz=ov.querySelector("#dq-drop"), inp=ov.querySelector("#dq-file");
+  inp.addEventListener("change", function(){ var f=inp.files[0]; inp.value=""; if(f) dqRead_(f); });
+  ["dragover","drop"].forEach(function(n){ ov.addEventListener(n, function(e){ e.preventDefault(); if(n==="drop" && e.dataTransfer.files[0]) dqRead_(e.dataTransfer.files[0]); }); });
+  ov.addEventListener("change", function(e){ var i=e.target.getAttribute && e.target.getAttribute("data-dq"); if(i!=null && __dq){ __dq.t.rows[+i].due=e.target.value; dqPaint_(); } });
+  ov.querySelector("#dq-save").addEventListener("click", dqSave_); }
+function dqMsg_(t){ var b=document.getElementById("dq-body"), f=document.getElementById("dq-foot"); if(b) b.innerHTML='<div style="padding:10px 12px;border-radius:8px;background:#FFFAEB;color:#93590A;font-weight:700;">'+qmsEsc_(t)+'</div>'; if(f) f.style.display="none"; }
+function dqRead_(file){ __dq=null; if(!/\.xlsx$/i.test(file.name)){ dqMsg_(".xlsx 파일만 읽을 수 있습니다. 엑셀에서 '다른 이름으로 저장 → Excel 통합 문서(.xlsx)'로 바꿔 주세요."); return; }
+  if(!(typeof mainData!=="undefined" && mainData && mainData.length)){ dqMsg_("MAIN 데이터를 아직 불러오는 중입니다. 잠시 후 다시 넣어 주세요."); return; }
+  dqMsg_("읽는 중…");
+  dimExcelJsLoad_(function(EJ){ if(!EJ){ dqMsg_("엑셀 도구를 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 다시 넣어 주세요."); return; }
+    file.arrayBuffer().then(function(buf){ var wb=new EJ.Workbook(); return wb.xlsx.load(buf).then(function(){ var t=dqParse_(wb); if(!t){ dqMsg_("'Project' 칸과 '요청일' 칸을 찾지 못했습니다. 머리글을 확인해 주세요."); return; } dqMatch_(t.rows); __dq={ wb:wb, t:t, name:file.name }; dqPaint_(); }); }).catch(function(e){ console.warn(e); dqMsg_("파일을 열지 못했습니다. 암호가 걸려 있거나 손상된 파일인지 확인해 주세요."); }); }); }
+function dqPaint_(){ var E=qmsEsc_, t=__dq.t, S=[0,0,0,0];
+  var h=t.rows.map(function(x,i){ var ok=x.due&&x.req, n=ok?dqDays_(x.req,x.due):null; S[!ok?3:(n<0?0:(n>0?2:1))]++;
+    var due=x.dues.length>1?'<select data-dq="'+i+'" aria-label="최종납기 선택" style="font:inherit;padding:3px 4px;border:1px solid #98A2B3;border-radius:6px;max-width:100%;">'+x.dues.map(function(y){ return '<option value="'+y.d+'"'+(y.d===x.due?' selected':'')+'>'+y.d+' ('+y.n+'건)</option>'; }).join("")+'</select>':(x.due||"-");
+    var td='<td style="padding:6px 5px;border-top:1px solid #EAECF0;text-align:center;';
+    return '<tr>'+td+'font-weight:700;">'+E(x.p)+'</td>'+td+'">'+E(Object.keys(x.nos).join(", ")||"-")+'</td>'+td+'white-space:nowrap;">'+(x.req||"-")+'</td>'+td+'white-space:nowrap;">'+due+'</td>'+td+'white-space:nowrap;font-weight:800;color:'+(n==null?'#667085':(n<0?'#B42318':(n>0?'#175CD3':'#344054')))+';">'+(n==null?"-":dqLabel_(n))+'</td>'+td+'text-align:left;color:#475467;">'+E(dqNote_(x))+'</td></tr>'; }).join("");
+  document.getElementById("dq-body").innerHTML='<div style="margin-bottom:8px;"><b>'+E(__dq.name)+'</b> · '+t.rows.length+'건 — <b style="color:#B42318;">단축 '+S[0]+'</b> · 변동 없음 '+S[1]+' · <b style="color:#175CD3;">여유 '+S[2]+'</b> · 확인 필요 '+S[3]+'</div>'
+    +'<div style="overflow-x:auto;"><table style="width:100%;min-width:760px;border-collapse:collapse;"><thead><tr>'+["PROJECT","관리번호","입고 요청일","QMS 최종납기","변동 기간","비고"].map(function(c){ return '<th style="padding:6px 5px;background:#344054;color:#fff;font-weight:800;white-space:nowrap;">'+c+'</th>'; }).join("")+'</tr></thead><tbody>'+h+'</tbody></table></div>';
+  document.getElementById("dq-foot").style.display="flex"; }
+function dqFill_(q, note){ var t=q.t, ws=t.ws, L=function(c){ return ws.getColumn(c).letter; }, cp=function(o){ return JSON.parse(JSON.stringify(o||{})); };
+  var heads=[[t.vc,"변동 기간"]]; if(note) heads.push([t.nc,"비고"]);
+  if(!dqTxt_(ws.getCell(t.hr,t.dc))) heads.unshift([t.dc,"납기일정"]);
+  heads.forEach(function(h){ for(var r=t.hr; r<t.first; r++) ws.getCell(r,h[0]).style=cp(ws.getCell(r,t.dc).style.fill?ws.getCell(r,t.dc).style:ws.getCell(r,t.rc).style); if(t.first-t.hr>1) ws.mergeCells(t.hr,h[0],t.first-1,h[0]); ws.getCell(t.hr,h[0]).value=h[1]; });
+  t.rows.forEach(function(x){ var base=ws.getCell(x.r,t.rc), d=ws.getCell(x.r,t.dc), v=ws.getCell(x.r,t.vc), n=ws.getCell(x.r,t.nc);
+    d.style=cp(base.style); v.style=cp(base.style); d.value=x.due?new Date(x.due+"T00:00:00Z"):null; if(x.due && !/y/i.test(d.numFmt||"")) d.numFmt="yyyy-mm-dd";
+    if(x.due && x.req){ var k=dqDays_(x.req,x.due);
+      if(base.value instanceof Date){ v.value={ formula:L(t.rc)+x.r+"-"+L(t.dc)+x.r, result:k }; } else v.value=k;   // 엑셀에서 날짜를 고치면 변동 기간도 다시 계산
+      v.numFmt='[Blue]"▲ "0"일 여유";[Red]"▼ "0"일 단축";"변동 없음"'; } else v.value="-";
+    v.alignment={ horizontal:"center", vertical:"middle" };
+    if(note){ n.style=cp(base.style); n.numFmt="General"; n.value=dqNote_(x)||null; n.alignment={ horizontal:"left", vertical:"middle" }; } });
+  ws.getColumn(t.dc).width=Math.max(ws.getColumn(t.dc).width||0,15); ws.getColumn(t.vc).width=16; if(note) ws.getColumn(t.nc).width=Math.min(70,Math.max(14,Math.max.apply(null,t.rows.map(function(x){ return dqNote_(x).length; }))*1.5));
+  return q.wb.xlsx.writeBuffer(); }
+// 저장할 때마다 원본을 다시 읽지 않도록, 채운 뒤 화면 상태는 그대로 두고 같은 칸에 다시 씀
+function dqSave_(){ if(!__dq) return; var q=__dq, b=document.getElementById("dq-save"), note=document.getElementById("dq-note").checked; b.disabled=true;
+  q.wb.xlsx.writeBuffer().then(function(orig){ q.orig=q.orig||orig; var wb=new window.ExcelJS.Workbook(); return wb.xlsx.load(q.orig).then(function(){ var t=dqParse_(wb); t.rows=q.t.rows; return dqFill_({ wb:wb, t:t }, note); }); })
+    .then(function(buf){ var a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([buf],{ type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); a.download=q.name.replace(/\.xlsx$/i,"")+"_QMS납기_"+qmsToday_().replace(/-/g,"")+".xlsx"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){ URL.revokeObjectURL(a.href); }, 10000); b.disabled=false; })
+    .catch(function(e){ console.warn(e); b.disabled=false; alert("엑셀 저장에 실패했습니다: "+(e&&e.message||e)); }); }
 /* ==================== 📜 QMS REV 이력 ====================
    수정할 때마다 맨 위에 한 줄(또는 새 REV) 추가 + QMS_BUILD·배지 번호 올림.
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
   { rev:"10.25", date:"2026-12-24", items:[
+    ["MAIN","[📅 납기 요청 엑셀] 추가 — 고객사 납기 단축요청 엑셀을 넣으면 PROJECT별 QMS 최종납기와 변동 기간(단축·여유 일수)을 채워 새 엑셀로 저장. 최종납기가 여러 개면 ORDER가 가장 많은 날짜가 기본이고 화면에서 바꿀 수 있음"],
+    ["검사 일보","붙여넣기용(S/N 펼침): 체결수만 S/N 개수와 다른 줄은 외관 시트에서 S/N별로 펼침 — 체결란만 원래 한 줄 유지 (예: 12-23 60215-00 검사수 9 · 체결수 6 → 외관 9줄)"],
     ["출하검사","[🔗 출하검사·포장 합치기] / [✂ 출하검사·포장 나누기] 버튼 추가 — 입력 PC가 1대면 한 화면에서 검사 결과와 구분·출고No를 같이 입력, PC를 추가하면 다시 나눔. 기기마다 따로 적용 · 기록과 엑셀 양식은 그대로"]
   ]},
   { rev:"10.25", date:"2026-12-23", items:[
