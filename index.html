@@ -1983,6 +1983,7 @@ function qmsOpenTab_(e, url, name, path){
 @media (max-width:600px){ #packstk-ov{padding:0;} #packstk-ov .sk-box{max-height:100dvh;height:100dvh;border-radius:0;} #packstk-ov .sk-h span{display:none;} #packstk-ov .sk-h{justify-content:space-between;} }
 html.ins-pack-on #topbar-insrep .ins-pack-only{ display:inline-flex !important; flex-wrap:wrap; }
 html.ins-pack-on :is(#insrep-inspector,#insrep-date,#insrep-addBtn,#insrep-scanBtn,#insrep-scanInput,#insrep-ncTagBtn,#insrep-formBtn,#insrep-unrBtn,#insrep-histBtn,#insrep-aqlBtn,.ins-insp-lab){ display:none !important; }
+html.ins-ship-both #topbar-insrep .ins-pack-only{ display:inline-flex !important; flex-wrap:wrap; }
 html.ins-ship-insp :is(#insrep-outLabelAllBtn,#insrep-stkLblBtn){ display:none !important; }
 #insrep-content.ins-packv .k-insp, #insrep-content.ins-inspv .k-pack{ display:none; }
 #insrep-content.ins-packv input[readonly]{ color:#475467 !important; }
@@ -2033,6 +2034,13 @@ html.ins-ship-insp :is(#insrep-outLabelAllBtn,#insrep-stkLblBtn){ display:none !
  #insrep-content.ins-packv .insrep-tablewrap tbody td:is(.c-sn,.c-seg,.c-outNo,.c-packst,.c-note){ flex:1 1 100% !important; }
  #insrep-content.ins-packv .insrep-tablewrap tbody td:is(.c-insDate,.c-draw,.c-packDate,.c-packer){ flex:1 1 44% !important; }
  #insrep-content.ins-packv .insrep-tablewrap tbody td:is(.c-goodCnt,.ins-actc){ flex:1 1 30% !important; }
+}
+/* 출하검사+포장 합친 화면: 칸이 많아 좁게 (넓은 모니터) */
+@media (min-width:1560px){
+ #insrep-content.ins-bothv .insrep-tablewrap :is(td,th){ padding-left:2px !important; padding-right:2px !important; }
+ #insrep-content.ins-bothv td:is(.c-d_qty,.c-d_scr,.c-d_dnt,.c-d_stn,.c-d_etc){ width:42px !important; min-width:42px !important; }
+ #insrep-content.ins-bothv :is(td,th):is(.c-insCnt,.c-goodCnt){ width:54px !important; min-width:54px !important; }
+ #insrep-content.ins-bothv td.c-packer{ width:60px !important; min-width:60px !important; }
 }
 /* 출하검사 화면: 도번 넓게 · 부적합 칸 좁게 (넓은 모니터) */
 @media (min-width:1560px){
@@ -3309,6 +3317,7 @@ var QMS_GS_URL = "https://script.google.com/macros/s/AKfycbyGUt0yGmidzisFSPjwb2X
           <option value="processin">공정입고</option>
           <option value="__dim">📏 중점치수관리</option>
         </select>
+        <button type="button" id="insrep-bothBtn" onclick="insShipBothToggle_()" style="display:none;border:1px solid #0B7A8A;background:#fff;color:#0B7A8A;border-radius:8px;padding:7px 11px;font-size:12.5px;font-weight:800;cursor:pointer;white-space:nowrap;"></button>
         <span id="insrep-matToggle" style="display:none;align-items:center;gap:3px;margin-left:2px;" title="수입검사 구분(제품/소재)"><select id="insrep-matSel" onchange="insSetMatFilter_(this.value)" title="수입검사 구분" style="padding:6px 8px;border:1px solid #C9D3E0;border-radius:6px;font-size:12.5px;font-weight:700;color:#0B5CAB;"><option value="전체">전체(제품+소재)</option><option value="제품">제품</option><option value="소재">소재</option></select></span>
         <span aria-hidden="true" style="width:1px;height:22px;background:#D8DEE8;margin:0 2px;flex:0 0 auto;"></span>
         <span class="ins-insp-lab" style="font-size:12px;color:#5A6478;">검사자</span>
@@ -34024,6 +34033,15 @@ var INS_PACK_LEAVES=[{key:"packDate",label:"포장일",kind:"date",w:11},{key:"p
 var insPackView=(function(){ try{ return localStorage.getItem("insPackView")==="1"; }catch(_){ return false; } })();
 var insPackSeg="all", __packKeep={}, __packEditAt=0, __packBusy=false;
 function insPackOn_(){ return !!insPackView && insType==="shipping"; }
+// [추가 2026-12-24] 입력 PC가 1대일 때: 출하검사 화면에서 포장 칸까지 한 번에 입력 (이 기기에만 적용 · 기록 방식은 같음). PC를 늘리면 버튼으로 다시 나눔
+var insShipBoth=(function(){ try{ return localStorage.getItem("insShipBoth")==="1"; }catch(_){ return false; } })();
+function insBothOn_(){ return insShipBoth && insType==="shipping" && !insPackView; }
+function insPackEdit_(){ return insPackOn_() || insBothOn_(); }   // 구분·출고No를 넣을 수 있는 화면
+function insShipBothToggle_(){ var on=!insShipBoth;
+  if(!confirm(on?"출하검사와 포장을 한 화면에서 같이 입력할까요?\n\n· 이 기기에만 적용됩니다.\n· 이미 입력한 내용은 그대로입니다.":"출하검사와 포장 화면을 다시 나눌까요?\n\n· 이 기기에만 적용됩니다. 다른 PC는 그 PC에서 바꿔 주세요.\n· 이미 입력한 내용은 그대로입니다.")) return;
+  insShipBoth=on; try{ localStorage.setItem("insShipBoth", on?"1":"0"); }catch(_){}
+  var wasPk=insPackOn_(); insPackSet_(false); if(wasPk) insDayFilter=(insMetaByType.shipping&&insMetaByType.shipping.date)||insToday_();
+  insShowAllRows=false; insSyncMetaInputs(); insRender(); insPackKeepType_(); }
 function insPackSet_(on, temp){ insPackView=!!on; insPackSeg="all"; __packKeep={}; if(!temp){ try{ localStorage.setItem("insPackView", on?"1":"0"); }catch(_){} } var g=document.getElementById("ins-guide"); if(g) g.remove(); }
 function insPackName_(){ try{ return String(localStorage.getItem("insPackerName")||"").trim(); }catch(_){ return ""; } }
 function insPackDef_(r){ var n=0; insLeaves(INS_CFG.shipping).forEach(function(c){ if(c.kind==="num" && c.key!=="insCnt" && c.key!=="goodCnt") n+=Number(r[c.key])||0; }); return n; }
@@ -34053,10 +34071,10 @@ function insPackDayOpts_(sel, rows){ var set={}, t=insToday_(); set[t]=0; rows.f
 // 구분·출고No를 넣으면 포장일·포장자 자동, 둘 다 비우면 지움
 function insPackStamp_(r){ if(!r) return; var has=String(r.seg||"").trim()||String(r.outNo||"").trim();
   if(r._id) __packKeep[r._id]=1; __packEditAt=Date.now();
-  if(has){ if(!String(r.packDate||"").trim()) r.packDate=insToday_(); if(!String(r.packer||"").trim()) r.packer=insPackName_(); }
+  if(has){ if(!String(r.packDate||"").trim()) r.packDate=insToday_(); if(!String(r.packer||"").trim()) r.packer=insPackName_()||(insBothOn_()?String(r.inspector||"").trim():""); }
   else { r.packDate=""; r.packer=""; } }
 function insPackCell_(r, ri){
-  var h=insPackCell0_(r, ri), s=insPackState_(r); if(insPackOn_() || s==="none" || s==="old") return h;
+  var h=insPackCell0_(r, ri), s=insPackState_(r); if(insPackEdit_() || s==="none" || s==="old") return h;
   return '<span class="ins-packgo" data-ri="'+ri+'" role="button" tabindex="0" title="보기 전용 — 누르면 📦 포장 화면의 이 줄로 갑니다" style="cursor:pointer;">'+h+'</span>'; }
 // [출하검사]의 포장 결과를 누르면 포장 화면의 그 줄로
 function insPackOpenRow_(ri){ var r=insState.shipping&&insState.shipping.rows[ri]; if(!r) return; insPackSet_(true); insPackSeg="all"; insShowAllRows=true; insDayFilter=insPackDay_(r)||insToday_(); insDrawSearch=""; insOutSearch="";
@@ -34067,22 +34085,23 @@ function insPackCell0_(r, ri){
   if(s==="none") return '<span style="color:#98A2B3;">-</span>';
   if(s==="need") return '<span style="'+st+'background:#FEE4E2;color:#B42318;">⚠ 출고No 필요</span>';
   if(s==="wait"){ var pre=String(r.seg||"").trim();
-    return '<span style="'+st+'background:#FFF4D6;color:#93590A;">⏳ 포장 대기'+((!insPackOn_() && pre)?' · '+insEsc(pre.replace(/,/g,"·")):'')+'</span>'+((insPackOn_() && pre)?insPackOkBtn_(ri):''); }
+    return '<span style="'+st+'background:#FFF4D6;color:#93590A;">⏳ 포장 대기'+((!insPackEdit_() && pre)?' · '+insEsc(pre.replace(/,/g,"·")):'')+'</span>'+((insPackEdit_() && pre)?insPackOkBtn_(ri):''); }
   var tx=String(r.seg||"").replace(/,/g,"·")||(String(r.outNo||"").trim()?"출고":""); tx=({"재고":"재고로 보관","분출":"분출함","검수":"검수 출고"})[tx]||tx; if(!tx) return '<span style="color:#98A2B3;">-</span>';
   return '<span style="'+st+'background:#ECFDF3;color:#067647;" title="'+insEsc([r.outNo?"출고No "+r.outNo:"", r.packDate?"포장일 "+String(r.packDate).slice(0,10):"포장일 기록 없음", r.packer?"포장자 "+r.packer:""].filter(Boolean).join(" · "))+'">✔ '+insEsc(tx)+'</span>'; }
 // 포장일이 아직 없는 처리 줄(재고·분출·검수) — 누르면 포장일=오늘, 포장자=담당자 이름
 function insPackOkBtn_(ri){ return ' <button type="button" class="ins-packok" data-ri="'+ri+'" title="구분·출고No가 이미 들어 있는 줄 — 포장을 마쳤으면 누르세요 (포장일에 오늘 날짜가 들어갑니다)" style="border:1px solid #067647;background:#fff;color:#067647;border-radius:6px;padding:3px 8px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap;">✔ 포장 완료</button>'; }
 // 화면 전환에 따라 위 도구줄·칸 보이기 (칸은 모두 그려 두고 CSS로만 숨김 → 기존 계산·이벤트 그대로)
 function insPackUi_(el){
-  var on=insPackOn_(), ship=insType==="shipping"; el.classList.toggle("ins-packv", on); el.classList.toggle("ins-inspv", ship&&!on);
-  document.documentElement.classList.toggle("ins-pack-on", on); document.documentElement.classList.toggle("ins-ship-insp", ship&&!on);
-  if(on){ var p=document.getElementById("insrep-packer"); if(p && document.activeElement!==p) p.value=insPackName_(); } }
+  var on=insPackOn_(), both=insBothOn_(), ship=insType==="shipping"; el.classList.toggle("ins-packv", on); el.classList.toggle("ins-inspv", ship&&!on&&!both); el.classList.toggle("ins-bothv", both);
+  document.documentElement.classList.toggle("ins-pack-on", on); document.documentElement.classList.toggle("ins-ship-insp", ship&&!on&&!both); document.documentElement.classList.toggle("ins-ship-both", both);
+  var bb=document.getElementById("insrep-bothBtn"); if(bb){ bb.style.display=ship?"inline-block":"none"; bb.textContent=insShipBoth?"✂ 출하검사·포장 나누기":"🔗 출하검사·포장 합치기"; bb.title=insShipBoth?"PC를 추가해 두 사람이 나눠 입력할 때 (이 기기에만 적용)":"PC 1대로 검사와 포장을 한 화면에서 입력할 때 (이 기기에만 적용)"; }
+  if(on||both){ var p=document.getElementById("insrep-packer"); if(p && document.activeElement!==p) p.value=insPackName_(); } }
 function insPackSegHtml_(rows){ var ref=insRefDay_(), nW=0, nT=0, nA=0; rows.forEach(function(r){ if(insPackAll_(r)) nA++; if(insPackPend_(r)) nW++; if(insPackDay_(r)===ref) nT++; });
   var b=function(k,t,n,c){ var o=insPackSeg===k; return '<button type="button" data-pseg="'+k+'" class="'+(o?'on':'')+'" style="'+(o?'background:'+c+';color:#fff;border-color:'+c+';':'')+'">'+t+(n!=null?' <b>'+n+'</b>':'')+'</button>'; };
   return b("all","전체",nA,"#1F2A44")+b("wait","⏳ 포장일 미입력",nW,"#93590A")+b("today","✔ "+(ref===insToday_()?"오늘":ref.slice(5).replace("-","/"))+" 포장",nT,"#067647"); }
 function insPackBind_(el){
-  if(!insPackOn_()) return; var ed={ seg:1, outNo:1, note:1, packDate:1, packer:1 };
-  el.querySelectorAll("tbody input[data-key]").forEach(function(i){ if(ed[i.getAttribute("data-key")]) return; i.tabIndex=-1; if(i.type==="checkbox") i.disabled=true; else i.readOnly=true; });
+  if(!insPackEdit_()) return; var ed={ seg:1, outNo:1, note:1, packDate:1, packer:1 };
+  if(insPackOn_()) el.querySelectorAll("tbody input[data-key]").forEach(function(i){ if(ed[i.getAttribute("data-key")]) return; i.tabIndex=-1; if(i.type==="checkbox") i.disabled=true; else i.readOnly=true; });
   el.querySelectorAll(".ins-packok").forEach(function(b){ b.addEventListener("click", function(){ var r=insState.shipping.rows[+b.getAttribute("data-ri")]; if(!r) return; insPackStamp_(r); insSaveLocal(); insRender(); insSetStatus("✔ 포장일 "+String(r.packDate||"").slice(0,10)+" 등록 — "+(r.packer?"":"⚠ 위에 포장 담당자 이름이 비어 있음 · ")+"☁ 공유저장을 눌러 주세요"); }); });
   el.querySelectorAll(".ins-packsplit").forEach(function(b){ b.addEventListener("click", function(){ insPackSplitOpen_(+b.getAttribute("data-ri")); }); });
   el.querySelectorAll(".ins-packguide").forEach(function(b){ b.addEventListener("click", function(){ var ri=+b.getAttribute("data-ri"), r=insState.shipping.rows[ri]; if(r) insDrawGuide_(r.draw, ri); }); }); }
@@ -34451,7 +34470,7 @@ function insFocusLastDraw_(){ try{ var el=document.getElementById("insrep-conten
 function insRender(){
   var el=document.getElementById("insrep-content"); if(!el) return;
   // 유형 소메뉴 값 동기화
-  var __ts=document.getElementById("insrep-typeSel"); var __tv=insPackOn_()?"__pack":insType; if(__ts && __ts.value!==__tv) __ts.value=__tv; insPackUi_(el); var __pk=insPackOn_();
+  var __ts=document.getElementById("insrep-typeSel"); var __tv=insPackOn_()?"__pack":insType; if(__ts && __ts.value!==__tv) __ts.value=__tv; insPackUi_(el); var __pk=insPackOn_(), __pe=insPackEdit_();
   if(typeof insUpdateUnrBadge==="function") insUpdateUnrBadge();
   var __dw=document.getElementById("insrep-dayWrap"); if(__dw) __dw.style.display="inline-flex";
   try{ insStkPendBtn_(); }catch(_){}
@@ -34544,11 +34563,11 @@ function insRender(){
       rows.forEach(function(r, ri){ if(!r || !tcHoleNeed_(r.draw)) return; __tcAny=true; var m=tcHoleRowMiss_(insType, r); if(m){ __tcMiss[ri]=m; __tcBanner.push({ draw:String(r.draw||"").trim(), ri:ri, miss:m }); } });
       if(__tcAny) tcHoleLogsKick_(); } }catch(_){}
   // [추가 2026-12-23] 포장 화면엔 검사 쪽 안내(중복·PIN 미체크), 검사 화면엔 출고NO 초과 안내를 띄우지 않음
-  if(__pk){ __dupBanner=[]; __tapPinBanner=[]; __tapPinNeed={}; } else if(insType==="shipping"){ __outNoOverList=[]; __rowOutOver={}; }
+  if(__pk){ __dupBanner=[]; __tapPinBanner=[]; __tapPinNeed={}; } else if(insType==="shipping" && !__pe){ __outNoOverList=[]; __rowOutOver={}; }
     // 2행 헤더
   var head1="", head2="", __ship=insType==="shipping";
   var __kc=function(k){ if(!__ship) return ""; return /^(pin|act|actDate|d_)/.test(k)?" k-insp":(/^(seg|outNo|packDate|packer)$/.test(k)?" k-pack":""); };
-  cfg.groups.concat(__ship?[{label:__pk?"포장 상태":"포장 결과",ex:"pk",leaf:{key:"packst",kind:"packst",w:12}}].concat(INS_PACK_LEAVES.map(function(c){ return {label:c.label, leaf:c}; })):[]).forEach(function(g){
+  cfg.groups.concat(__ship?[{label:__pe?"포장 상태":"포장 결과",ex:"pk",leaf:{key:"packst",kind:"packst",w:12}}].concat(INS_PACK_LEAVES.map(function(c){ return {label:c.label, leaf:c}; })):[]).forEach(function(g){
     if(g.subs){
       head1+='<th colspan="'+g.subs.length+'" class="'+__kc(g.subs[0].key)+'" style="border:1px solid #C9D3E0;background:#EEF3FA;color:#1F2A44;padding:5px;">'+insEsc(g.label)+'</th>';
       g.subs.forEach(function(s){ head2+='<th class="'+__kc(s.key)+'" style="border:1px solid #C9D3E0;background:#F5F8FC;color:#26324A;padding:4px;font-weight:600;white-space:nowrap;">'+insEsc(s.label)+'</th>'; });
@@ -34639,11 +34658,11 @@ function insRender(){
             +'<span class="ins-sn-ocr" data-ri="'+ri+'" title="S/N 사진 인식(업로드)" style="cursor:pointer;font-size:14px;color:#0B7A8A;padding:0 2px;user-select:none;flex:0 0 auto;">📷</span>'
             +'</div>';
         } else if(c.key==="outNo"){
-          var __urg=[]; try{ if(__pk && insPackPend_(row) && !String(v||"").trim() && row.draw && String(row.seg||"").split(",").indexOf("재고")<0 && !(String(row.insCnt||"").trim()!=="" && String(row.goodCnt==null?"":row.goodCnt).trim()!=="" && Number(row.goodCnt)<=0) && typeof insGuideUrgent_==="function") __urg=insGuideUrgent_(row.draw, ri); }catch(_){}
+          var __urg=[]; try{ if(__pe && insPackPend_(row) && !String(v||"").trim() && row.draw && String(row.seg||"").split(",").indexOf("재고")<0 && !(String(row.insCnt||"").trim()!=="" && String(row.goodCnt==null?"":row.goodCnt).trim()!=="" && Number(row.goodCnt)<=0) && typeof insGuideUrgent_==="function") __urg=insGuideUrgent_(row.draw, ri); }catch(_){}
           cell='<div class="'+(__urg.length?'ins-urgwrap':'')+'" data-ri="'+ri+'" style="display:flex;align-items:center;gap:1px;'+(__urg.length?'background:#FEE4E2;outline:2px solid #F04438;border-radius:4px;':'')+'">'
             +'<input type="'+typ+'" data-ri="'+ri+'" data-key="'+c.key+'" value="'+insEsc(v)+'"'+extraAttr+' style="flex:1;min-width:0;border:none;'+bgStyle+'font-size:12px;" placeholder="예: 261-13,263-13">'
             +(__urg.length?('<span class="ins-urg" data-ri="'+ri+'" title="이 도번에 미납·검수·분출 LIST 건이 있는데 출고No가 비어 있음 — 눌러서 그 건만 보기" style="cursor:pointer;white-space:nowrap;font-size:11px;font-weight:800;color:#fff;background:#D92D20;border-radius:5px;padding:2px 5px;flex:0 0 auto;user-select:none;">⚠ '+__urg.length+'건</span>'):'')
-            +(__pk?('<span class="ins-packguide" data-ri="'+ri+'" title="이 도번의 출고 대상 주문 보기 (➕ 누르면 출고No에 들어감)" style="cursor:pointer;font-size:13px;padding:0 2px;user-select:none;flex:0 0 auto;">📋</span>'):'')
+            +(__pe?('<span class="ins-packguide" data-ri="'+ri+'" title="이 도번의 출고 대상 주문 보기 (➕ 누르면 출고No에 들어감)" style="cursor:pointer;font-size:13px;padding:0 2px;user-select:none;flex:0 0 auto;">📋</span>'):'')
             +(v?('<span class="ins-outno-label" data-ri="'+ri+'" title="이 출고NO(들)로 분출LIST에서 관리번호를 찾아 라벨(70×40mm) 인쇄" style="cursor:pointer;font-size:13px;color:#8A1F1F;padding:0 2px;user-select:none;flex:0 0 auto;">🏷️</span>'):'')
             +'</div>'+((v && insType==="shipping" && typeof dlvOutBadge_==="function")?dlvOutBadge_(v):'');   // [추가 2026-12-17] 해체 상태 납품 문구
         } else {
@@ -34655,7 +34674,7 @@ function insRender(){
     });
     var __pd=(!String(row.actDate||"").trim())?insRowDefect_(insType,row):null;   // [추가] 부적합 2개 이상 · 미조치 → ✂ 부분 조치
     if(__pk) tds+='<td class="ins-actc" style="border:1px solid #E6EBF2;text-align:center;white-space:nowrap;">'+(insPackGood_(row)>=2?'<button type="button" class="ins-packsplit" data-ri="'+ri+'" title="양품 일부를 새 줄로 나누기 (예: 6개 분출 + 3개 재고)" style="border:1px solid #B2CCFF;background:#EFF4FF;color:#1849A9;border-radius:6px;cursor:pointer;font-size:12px;font-weight:800;padding:4px 9px;">✂ 나누기</button>':'')+'</td>';
-    else tds+='<td class="ins-actc" style="border:1px solid #E6EBF2;text-align:center;white-space:nowrap;">'+insGradeBadge_(insType,row)+insNcrLink_(insType,row)+((__pd && __pd.qty>=2)?'<button type="button" class="insrep-part" data-ri="'+ri+'" title="부분 조치 — 부적합 '+__pd.qty+'개 중 일부만 조치(재검사 합격 등)됐을 때: 조치분은 종결, 남은 수량은 새 행으로 계속 이월" style="border:1px solid #F0C48A;background:#FFF7E6;color:#B45309;border-radius:6px;cursor:pointer;font-size:12px;font-weight:800;padding:2px 6px;margin-right:3px;">✂ 부분</button>':'')+'<button type="button" class="insrep-edit" data-ri="'+ri+'" style="border:none;background:transparent;color:#0B5CAB;cursor:pointer;font-size:14px;margin-right:2px;">✏️</button><button type="button" class="insrep-del" data-ri="'+ri+'" style="border:none;background:transparent;color:#C0392B;cursor:pointer;font-size:14px;">✕</button></td>';
+    else tds+='<td class="ins-actc" style="border:1px solid #E6EBF2;text-align:center;white-space:nowrap;">'+((__pe && insPackPend_(row) && insPackGood_(row)>=2)?'<button type="button" class="ins-packsplit" data-ri="'+ri+'" title="양품 일부를 새 줄로 나누기 (예: 6개 분출 + 3개 재고)" style="border:1px solid #B2CCFF;background:#EFF4FF;color:#1849A9;border-radius:6px;cursor:pointer;font-size:12px;font-weight:800;padding:2px 6px;margin-right:3px;">✂ 나누기</button>':'')+insGradeBadge_(insType,row)+insNcrLink_(insType,row)+((__pd && __pd.qty>=2)?'<button type="button" class="insrep-part" data-ri="'+ri+'" title="부분 조치 — 부적합 '+__pd.qty+'개 중 일부만 조치(재검사 합격 등)됐을 때: 조치분은 종결, 남은 수량은 새 행으로 계속 이월" style="border:1px solid #F0C48A;background:#FFF7E6;color:#B45309;border-radius:6px;cursor:pointer;font-size:12px;font-weight:800;padding:2px 6px;margin-right:3px;">✂ 부분</button>':'')+'<button type="button" class="insrep-edit" data-ri="'+ri+'" style="border:none;background:transparent;color:#0B5CAB;cursor:pointer;font-size:14px;margin-right:2px;">✏️</button><button type="button" class="insrep-del" data-ri="'+ri+'" style="border:none;background:transparent;color:#C0392B;cursor:pointer;font-size:14px;">✕</button></td>';
     var __dup=__rowIsDup(row);
     var __over=(insType==="shipping" && __rowOutOver[ri]);
     var __tapPin=__tapPinNeed[ri];
@@ -34676,7 +34695,7 @@ function insRender(){
   el.innerHTML=
     '<div style="background:#fff;border:1px solid #E6EBF2;border-radius:12px;padding:14px;">'
     + '<div style="font-weight:800;font-size:16px;color:#1F2A44;margin-bottom:4px;">'+(__pk?'📦 포장 (재고·분출)':insEsc(cfg.title))+'</div>'
-    + '<div style="font-size:12px;color:#5A6478;margin-bottom:10px;">'+(__pk?'출하검사가 끝난 양품입니다. 구분(재고·분출·검수)과 출고No를 넣으면 포장일·포장자가 자동으로 들어갑니다. 구분이 이미 들어 있는 줄은 포장 후 [✔ 포장 완료]를 누르면 포장일이 오늘로 들어갑니다. 포장일이 빈 줄은 날짜와 상관없이 계속 나오고, 위 날짜는 포장일입니다. 일부만 분출하면 ✂ 나누기 → 끝나면 ☁ 공유저장.':(__ship?'검사 결과를 입력하고 ☁ 공유저장하면 📦 포장 화면으로 넘어갑니다. 재고·분출·출고No는 포장 화면에서 넣고, 여기 <b>포장 결과</b> 칸은 보기만 합니다(누르면 포장 화면의 그 줄로 이동).':'도번을 입력/스캔하면 자동으로 채워지고, 각 칸은 직접 수정할 수 있습니다. 체크박스는 엑셀에서 ■/□ 로 나옵니다.'))+'</div>'
+    + '<div style="font-size:12px;color:#5A6478;margin-bottom:10px;">'+(__pk?'출하검사가 끝난 양품입니다. 구분(재고·분출·검수)과 출고No를 넣으면 포장일·포장자가 자동으로 들어갑니다. 구분이 이미 들어 있는 줄은 포장 후 [✔ 포장 완료]를 누르면 포장일이 오늘로 들어갑니다. 포장일이 빈 줄은 날짜와 상관없이 계속 나오고, 위 날짜는 포장일입니다. 일부만 분출하면 ✂ 나누기 → 끝나면 ☁ 공유저장.':(__ship&&__pe?'검사 결과와 포장(재고·분출·검수, 출고No)을 한 화면에서 입력합니다. 구분이나 출고No를 넣으면 포장일·포장자가 자동으로 들어갑니다. 끝나면 ☁ 공유저장. PC를 추가하면 위 [✂ 출하검사·포장 나누기]로 바꾸세요.':__ship?'검사 결과를 입력하고 ☁ 공유저장하면 📦 포장 화면으로 넘어갑니다. 재고·분출·출고No는 포장 화면에서 넣고, 여기 <b>포장 결과</b> 칸은 보기만 합니다(누르면 포장 화면의 그 줄로 이동).':'도번을 입력/스캔하면 자동으로 채워지고, 각 칸은 직접 수정할 수 있습니다. 체크박스는 엑셀에서 ■/□ 로 나옵니다.'))+'</div>'
     + (__dupBanner.length?('<div style="background:#FDECEC;border:1px solid #E4B4B4;border-radius:8px;padding:9px 12px;margin-bottom:10px;color:#C0392B;font-weight:700;font-size:13px;">⚠ 중복 입력 '+__dupBanner.length+'건 '+insDupStateTxt_()+' <button type="button" onclick="insDupRescan_(insType)" style="margin:0 6px;padding:2px 8px;border:1px solid #E4B4B4;border-radius:6px;background:#fff;color:#B42318;font-weight:700;cursor:pointer;font-size:12px;">↻ 다시 확인</button>— 같은 도번+S/N이 여러 행에 있습니다 (S/N 없는 품목은 <b>같은 날·같은 검사수</b> 줄이 2개 이상 — 실제로 다른 LOT이면 비고에 <b>별도LOT</b>). (납품 후 재입고해 다시 검사한 것이면 그 행 비고에 <b>재검사</b>라고 적으면 중복에서 빠집니다 · 폐기 후 같은 각인으로 재제작했으면 폐기한 행의 조치내용·비고에 <b>폐기</b>가 있으면 그 뒤 기록은 자동으로 빠집니다 · 분출을 취소해 재고로 되돌린 것이면 구분 <b>재고</b> + 비고 <b>분출취소</b>) 검사종합 이동 전 확인해 중복을 제거하세요.<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;">'+__dupBanner.slice(0,20).map(function(d){ return '<span style="display:inline-block;background:#fff;border:1px solid #E4B4B4;border-radius:6px;padding:3px 8px;font-weight:400;font-size:12px;white-space:nowrap;"><b style="color:#1F2A44;">'+insEsc(d.draw)+'</b> <span style="color:#8A93A6;">/</span> <b style="color:#C0392B;">'+insEsc(d.sn)+'</b>'+((d.dates&&d.dates.length)?' <span style="color:#8A93A6;">('+d.dates.slice().sort().map(function(x){ return String(x).slice(5).replace("-","."); }).join(", ")+(d.dates.length===1?' 같은 날 2건':'')+(d.items&&d.items.length?' · '+insEsc(d.items.join("·")):'')+')</span>':'')+'</span>'; }).join("")+(__dupBanner.length>20?'<span style="color:#8A1F1F;font-size:12px;align-self:center;">… 외 '+(__dupBanner.length-20)+'건</span>':'')+'</div></div>'):'')
     + (__outNoOverList.length?('<div style="background:#FFF3E6;border:1px solid #F0C48A;border-radius:8px;padding:9px 12px;margin-bottom:10px;color:#B45309;font-weight:700;font-size:13px;">\u26A0 출고NO 중복/초과 '+__outNoOverList.length+'건 — 개별 출고NO(주문)의 배분 합계가 주문수량을 넘었습니다. (콤마·슬래시로 묶인 출고NO는 개별 주문으로 분해해 계산 · MAIN 수량 기준)<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;">'+__outNoOverList.slice(0,20).map(function(d){ return '<span style="display:inline-block;background:#fff;border:1px solid #F0C48A;border-radius:6px;padding:3px 8px;font-weight:400;font-size:12px;white-space:nowrap;"><b style="color:#1F2A44;">'+insEsc(d.outNo)+'</b> <span style="color:#8A93A6;">합</span> <b style="color:#B45309;">'+d.sum+'</b> &gt; 수량 '+d.qty+'</span>'; }).join("")+(__outNoOverList.length>20?'<span style="color:#8A5A00;font-size:12px;align-self:center;">… 외 '+(__outNoOverList.length-20)+'건</span>':'')+'</div></div>'):'')
     + (__tcBanner.length?('<div style="background:'+(insType==="shipping"?'#FDECEC':'#FFF1E6')+';border:2px solid '+(insType==="shipping"?'#D92D20':'#E8590C')+';border-radius:8px;padding:9px 12px;margin-bottom:10px;color:'+(insType==="shipping"?'#B42318':'#B5470B')+';font-weight:700;font-size:13px;">'+(insType==="shipping"?('⛔ TC HOLE 미검사 '+__tcBanner.length+'건 — <b>출하 금지</b>. 수입 검사 일보에서 TC HOLE 검사(체크)가 안 된 S/N입니다. 검사·체크 후 출하하세요.'):('⚠ TC HOLE 검사 대상 '+__tcBanner.length+'건 — TC HOLE 검사 후 <b>TC HOLE</b> 칸을 체크하세요. 체크가 없으면 출하할 수 없습니다.'))+' 도번을 누르면 해당 행으로 이동합니다.<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;">'+__tcBanner.slice(0,30).map(function(d){ return '<span onclick="insTapPinScrollTo_('+d.ri+')" style="cursor:pointer;display:inline-block;background:#fff;border:1px solid #E4B4B4;border-radius:6px;padding:3px 8px;font-weight:700;font-size:12px;white-space:nowrap;">'+insEsc(d.draw)+' · S/N '+insEsc(d.miss.join(","))+'</span>'; }).join("")+(__tcBanner.length>30?'<span style="font-size:12px;align-self:center;">… 외 '+(__tcBanner.length-30)+'건</span>':'')+'</div></div>'):'')
@@ -34790,7 +34809,7 @@ function insRender(){
       if(insType==="shipping" && (key==="seg"||key==="outNo")){ insPackStamp_(r);
         [["packDate",r.packDate],["packer",r.packer]].forEach(function(x){ var e2=el.querySelector('input[data-ri="'+ri+'"][data-key="'+x[0]+'"]'); if(e2) e2.value=x[1]||""; });
         var __pc=el.querySelector("#insrep-tr-"+ri+" .c-packst"); if(__pc) __pc.innerHTML=insPackCell_(r, ri);
-        if(insPackOn_() && r.packDate && !r.packer) insSetStatus("⚠ 위의 '포장 담당자' 이름을 넣어 주세요 — 이 줄부터 포장자로 기록됩니다"); }
+        if(insPackEdit_() && r.packDate && !r.packer) insSetStatus("⚠ 위의 '포장 담당자' 이름을 넣어 주세요 — 이 줄부터 포장자로 기록됩니다"); }
         // 중복 판정에 영향 주는 필드(도번·S/N·검사항목) 변경 시 캐시 무효화
       if(key==="draw"||key==="sn"||key==="leak"||key==="flow"||key==="vac"||key==="press"||key==="tap"||key==="tapCnt"||key==="insCnt"||key==="led"||key==="insDate"){ window.__insDupDirty=Date.now(); }
       // TAP 체크 시 공정검사수(tapCnt)를 검사수(insCnt)로 자동 기입 (수입검사)
@@ -36999,7 +37018,7 @@ function insGuideUrgent_(draw, ri){ var D=insNormDraw_(draw); if(!D) return []; 
   if(!base || base.n!==n || Date.now()-base.t>=60000){ base={ t:Date.now(), n:n, L:insGuideRows_(draw, "__none__")||[] }; __insUrgC[D]=base; }   // MAIN 계산은 1분 캐시, 오늘 지정분은 매번 반영
   var TT=insGuideTot_(ri); return base.L.filter(function(o){ return o.urg && insGuideLeft_(o, TT)>0; }); }
 function insDrawGuide_(draw, ri, urgOnly){
-  if(typeof insType!=="undefined" && (insType!=="shipping" || !insPackOn_())) return; var D=insNormDraw_(draw); if(!D) return;   // [수정 2026-12-23] 출고No는 포장 화면에서 지정
+  if(typeof insType!=="undefined" && (insType!=="shipping" || !insPackEdit_())) return; var D=insNormDraw_(draw); if(!D) return;   // [수정 2026-12-23] 출고No는 포장 화면에서 지정
   if(urgOnly){ var o0=document.getElementById("ins-guide"); if(o0) o0.remove(); }
   var old=document.getElementById("ins-guide"); if(old && old.getAttribute("data-d")===D && String(window.__insGuideRi)===String(ri) && Date.now()-(+old.getAttribute("data-t")||0)<1500) return;   // 같은 도번 연속 호출(Enter+change) 중복 방지
   var L=insGuideRows_(draw, ri); if(old) old.remove(); if(L===null) return; if(urgOnly) L=L.filter(function(o){ return o.urg; });
@@ -42180,6 +42199,9 @@ setTimeout(function(){ try{ qnavRecord_(); }catch(_){} }, 1500);
    수정할 때마다 맨 위에 한 줄(또는 새 REV) 추가 + QMS_BUILD·배지 번호 올림.
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
+  { rev:"10.25", date:"2026-12-24", items:[
+    ["출하검사","[🔗 출하검사·포장 합치기] / [✂ 출하검사·포장 나누기] 버튼 추가 — 입력 PC가 1대면 한 화면에서 검사 결과와 구분·출고No를 같이 입력, PC를 추가하면 다시 나눔. 기기마다 따로 적용 · 기록과 엑셀 양식은 그대로"]
+  ]},
   { rev:"10.25", date:"2026-12-23", items:[
     ["사급품","거래명세서 인쇄: 아래 서명 칸(인계자·인수자·인수일)이 잘려 안 나오던 문제 수정 — 두 부 모두 용지 절반 맨 아래에 서명 칸 표시, 여백·배율을 바꿔도 잘리지 않음(내용이 길면 두 번째 부는 다음 장으로)"],
     ["생산","🏷 식별 지시서: 사급 소재(AL3003) 할당 상태 표시 — 미할당 ORDER NO.는 회색으로 나오고 누를 수 없음(인쇄 직전에도 다시 확인). 일부 할당은 '할당/필요' 수량을 보여 주고 선택 가능. 기준은 소재 › 관리번호별 현황과 같음"],
