@@ -25476,15 +25476,18 @@ document.addEventListener("keydown", function(e){ if(e.key==="Escape" && documen
 function trClose_(){ var o=document.getElementById("tr-ov"); if(o) o.remove(); clearInterval(__tr.timer); __tr.no=""; __tr.hits=null; }
 // ── 자료 읽기 ──
 var TR_SRC={ inv:function(){ return typeof invServerLoaded!=="undefined" && !!invServerLoaded; }, log:function(){ return !!__of.log; }, clean:function(){ return Object.keys(__cleanData.map||{}).length>0; },
-  use:function(){ return !!__noInsSU.t; }, mat:function(){ return (__matInbound||[]).length>0; }, ship:function(){ return __tr.shipSt==="ok"; }, inc:function(){ return __tr.incSt==="ok"; } };
+  use:function(){ return !!__noInsSU.t; }, mat:function(){ return (__matInbound||[]).length>0 || __tr.matSt==="ok"; }, ship:function(){ return __tr.shipSt==="ok"; }, sm:function(){ return typeof __sm!=="undefined" && !!__sm.loaded && ((__sm.d||{}).alloc||[]).length>0; }, inc:function(){ return __tr.incSt==="ok"; } };
 // ok 읽음 / load 읽는 중 / err 못 읽음 (30초 지나도 안 오면 못 읽음)
-function trS_(k){ if(TR_SRC[k]()) return "ok"; if((k==="ship"||k==="inc") && __tr[k+"St"]==="err") return "err"; return Date.now()-__tr.t0>30000?"err":"load"; }
+function trS_(k){ if(TR_SRC[k]()) return "ok"; if((k==="ship"||k==="inc"||k==="mat") && __tr[k+"St"]==="err") return "err"; return Date.now()-__tr.t0>30000?"err":"load"; }
 function trLoad_(force){
   __tr.t0=Date.now();
   try{ if(!__of.log){ var ap=function(v){ if(v && v.e && !__of.log) __of.log=v; }; if(typeof idbGet==="function") Promise.resolve(idbGet("mesProcLog")).then(ap).catch(function(){}); qShareLoad_("mesProcLog", function(v){ if(v && v.e) __of.log=v; }); } }catch(_){}
+  try{ if(!__sm.loaded) smLoad_(); else if(force || Date.now()-(__tr.smT||0)>60000){ __tr.smT=Date.now(); SM_PULL.C=SM_SH; shPull_("smData", SM_PULL, function(){ __tr.smN=(__tr.smN||0)+1; trTick_(); }); } }catch(_){}   // 다른 PC에서 방금 넣은 할당도 보이게
   try{ cleanEnsureLoaded_(); }catch(_){} try{ matinEnsure_(); }catch(_){} try{ noInsSULoad_(!!force); }catch(_){}
   if(__tr.shipSt!=="load" && (force || __tr.shipSt!=="ok" || Date.now()-__tr.shipT>300000)){ var had=__tr.shipSt==="ok"; __tr.shipSt=had?"ok":"load";
     insReadTypeFromSheet_("shipping", function(r){ if(r && Array.isArray(r.all)){ __tr.ship=r.all; __tr.shipT=Date.now(); __tr.shipSt="ok"; } else if(!had) __tr.shipSt="err"; }); }
+  // 원자재 입고가 한 건도 없으면(탭 없음 포함) '못 불러옴'이 아니라 '기록 없음' — 서버가 답했는지만 따로 확인
+  if(__tr.matSt!=="load" && __tr.matSt!=="ok"){ var mu=docmasterApiUrl(); if(mu){ __tr.matSt="load"; fetch(mu+"?dataset=MATIN_Master&nocache=1&_t="+Date.now(), { cache:"no-store" }).then(function(r){ return r.json(); }).then(function(d){ __tr.matSt=(d && d.success)?"ok":"err"; }).catch(function(){ __tr.matSt="err"; }); } }
   if(force) __qchLogSheet.t=0;
   if(__tr.incSt!=="load"){ var hi=__tr.incSt==="ok"; __tr.incSt=hi?"ok":"load"; qchistLogSheets_(function(o){ var L=(o&&o.incoming)||[]; if(L.length){ __tr.inc=L; __tr.incSt="ok"; } else if(!hi) __tr.incSt="err"; }); }
 }
@@ -25495,7 +25498,7 @@ function trQc_(draw, force){ var k=insNormDraw_(draw), c=__tr.qc[k]; if(!k) retu
       return qchistMergeLogs_(d, draw).then(function(){ d.__snMerged=false; c.data=qchistMergeSn_(d); c.merged=true; trTick_(); }); }); })
     .catch(function(){ if(c.st!=="ok") c.st="err"; c.merged=true; trTick_(); });
   return c; }
-function trSig_(){ var q=__tr.qc[__tr.dk]||{}; return [__tr.no, Object.keys(TR_SRC).map(trS_).join(), q.st, q.merged?1:0, (typeof mainData!=="undefined"&&mainData||[]).length, __tr.shipT].join("|"); }
+function trSig_(){ var q=__tr.qc[__tr.dk]||{}; return [__tr.no, Object.keys(TR_SRC).map(trS_).join(), q.st, q.merged?1:0, (typeof mainData!=="undefined"&&mainData||[]).length, __tr.shipT, __tr.smN||0].join("|"); }
 function trTick_(){ if(!document.getElementById("tr-ov") || !__tr.no) return; if(trSig_()!==__tr.sig) trRender_(); }
 // ── 한 관리번호의 기록 모으기 ──
 function trGather_(no){
@@ -25532,6 +25535,15 @@ function trGather_(no){
   g.done=rows.every(function(x){ return String(x.shipped||"").indexOf("완료")>=0; });
   return g; }
 // ── 단계별 내용: [이름, 상태, 표시 글자, 내용 HTML]
+// [추가 2026-12-28] 고객 사급 소재(AL3003 등) — 이 관리번호에 할당 받은 날. ORDER NO.를 적은 할당 + 품번으로 나눠 준 할당(사급 소재 › 관리번호별 현황과 같은 계산)
+function trSm_(r){ var o={ is:false, L:[], gap:0 }; try{ var n=ftK_(r.orderNo), pj=ftK_(r.vendor), nz=function(x){ return String(x||"").replace(/[\s\-]/g,"").toUpperCase(); }, spec=nz(r.matSpec); o.is=String(((__sm.d||{}).cfg||{}).kw||"AL3003").split(/[,;\/]+/).map(nz).some(function(k){ return k && spec.indexOf(k)>=0; });
+  if(trS_("sm")!=="ok") return o;
+  var add=function(a){ if(o.L.indexOf(a)<0) o.L.push(a); }, mine=function(x){ return !x || !pj || ftK_(x)===pj; };
+  (__sm.d.alloc||[]).forEach(function(a){ if(String(a.orderNo||"").split(/[,\/\s]+/).map(ftK_).indexOf(n)>=0 && mine(a.pj)) add(a); });
+  var wd=__sm.withDone, S=[]; __sm.withDone=true; try{ S=smOrders_()||[]; }finally{ __sm.withDone=wd; }
+  S.forEach(function(x){ if(ftK_(x.o.no)!==n || !mine(x.o.pj)) return; o.is=true; if(!x.o.done) o.gap=Math.max(o.gap, Number(x.gap)||0); (x.allocs||[]).forEach(add); });
+  if(o.L.length) o.is=true; o.L.sort(function(a,c){ return String(a.date).localeCompare(String(c.date)); });
+  }catch(e){ console.error("trSm_", e); } return o; }
 function trStages_(g){
   var out=[], G=function(t){ return '<div class="g">'+t+'</div>'; }, W=function(t){ return '<div class="w">⚠ '+t+'</div>'; }, r=g.r, x=g.x;
   var miss=function(ks){ var s=ks.map(trS_); return s.indexOf("load")>=0?["wt","불러오는 중"]:(s.indexOf("err")>=0?["na","못 불러옴"]:null); };
@@ -25540,7 +25552,15 @@ function trStages_(g){
   g.mat.forEach(function(y){ h+='<div>'+trE_(trMD_(y.insDate))+' 입고검사'+(y.vendor?(' · '+trE_(y.vendor)):'')+' · 검사 '+trE_(y.insCnt||"-")+' / 합격 '+trE_(y.goodCnt===""||y.goodCnt==null?"-":y.goodCnt)+'</div>'; });
   var ml=g.mill.map(function(y){ return String(y.mill||"").trim(); }).filter(Boolean); g.mill.forEach(function(y){ if(!g.mat.length) h+='<div>'+trE_(trMD_(y.date))+' 원자재 입고'+(y.supplier?(' · '+trE_(y.supplier)):'')+'</div>'; });
   h+=ml.length?('<div>Mill sheet: '+trE_(ml.join(", "))+'</div>'):G(trS_("mat")==="ok"?'Mill sheet 기록 없음':(trS_("mat")==="load"?'Mill sheet 확인 중':'Mill sheet 기록을 불러오지 못함'));
-  p=(g.mat.length||g.mill.length)?(ml.length?["ok","완료"]:["pt","일부"]):(m||["no","기록 없음"]); if(p[0]==="no") h+=G('이 관리번호가 적힌 소재 입고 줄이 없음');
+  p=(g.mat.length||g.mill.length)?(ml.length?["ok","완료"]:["pt","일부"]):(m||["no","기록 없음"]);
+  var sm=trSm_(r), sh="", two=(mainData||[]).filter(function(x){ return trU_(x.orderNo)===trU_(r.orderNo); }).length>1;
+  if(sm.is){ var ss=trS_("sm");
+    sm.L.forEach(function(a){ var w=a.wo||null; sh+='<div><b>사급 할당 '+trE_(String(a.date||"-").slice(0,10))+'</b> · 소재 '+trE_(a.qty)+'개'+(a.mat?(' · '+trE_(a.mat)):'')+(two && !a.pj?' (할당에 PROJECT 표시 없음)':'')+'</div>'+(w&&w.date?G('작업 지시 '+trE_(String(w.date).slice(0,10))+(w.to?(' · '+trE_(w.to)):'')+(w.note?(' · '+trE_(w.note)):'')):''); });
+    if(!sm.L.length) sh=G(ss==="ok"?'사급 소재 — 이 관리번호에 할당 받은 기록이 없음':(ss==="load"?'사급 소재 할당 기록 읽는 중':'사급 소재 할당 기록을 불러오지 못함'));
+    else if(sm.gap>0) sh+=G('아직 할당 안 된 소재 '+trE_(sm.gap)+'개');
+    if(!g.mat.length && !g.mill.length) p=sm.L.length?(sm.gap>0?["pt","일부 할당"]:["ok","할당 완료"]):(ss==="ok"?["no","할당 없음"]:(ss==="load"?["wt","불러오는 중"]:["na","못 불러옴"])); }
+  else if(p[0]==="no") sh=G('이 관리번호가 적힌 소재 입고 줄이 없음');
+  h+=sh;
   out.push(["소재 입고", p, h]);
   // 2. 가공 / 3. 외주 (MES 공정 변경 기록)
   var isOut=function(e){ return TR_OUT_RE.test(String(e||"").trim()); }, evL=function(L){ return L.map(function(e){ return '<span style="white-space:nowrap;">'+trE_(trMD_(e[0]))+' '+trE_(e[1]||"-")+'</span>'; }).join(' → '); };
@@ -25548,7 +25568,8 @@ function trStages_(g){
   ev.forEach(function(e){ if(/^종료/.test(e[1])) endD=e[0]; }); m=miss(["log"]);
   h=ei.length?evL(ei):''; if(g.proc) h+='<div>'+(ei.length?'지금 ':'')+'MES 공정: '+trE_(g.proc)+'</div>';
   var late=g.outD.length && ((endD && endD>g.outD[0]) || (!endD && g.proc && !ofMesPassed_(g.proc))), first=g.outD[0];
-  if(late) h+=W('출고('+trE_(trMD_(first))+')가 이 관리번호의 가공 종료'+(endD?('('+trE_(trMD_(endD))+')'):'')+'보다 먼저임 → 다른 관리번호로 만든 재고를 납품했을 수 있음');
+  if(late) h+=W(endD?('출고('+trE_(trMD_(first))+')가 이 관리번호의 가공 종료('+trE_(trMD_(endD))+')보다 먼저임 → 다른 관리번호로 만든 재고를 납품했을 수 있음')
+    :('출고('+trE_(trMD_(first))+')했는데 MES는 아직 '+trE_(g.proc)+' 상태 → MES 종료 입력이 빠졌거나 다른 관리번호로 만든 재고일 수 있음'));
   else if(g.use) h+=W('재고를 사용한 주문 → 다른 관리번호로 만든 제품일 수 있음');
   var passed=g.proc && ofMesPassed_(g.proc) || /^종료/.test(g.proc||"") || !!endD;
   p=(late||g.use)?["pt","확인 필요"]:(passed?["ok","완료"]:((ei.length||g.proc)?(/^대기/.test(g.proc)&&!ei.length?["wt","대기"]:["wt","진행 중"]):(m||["no","기록 없음"])));
@@ -25580,9 +25601,9 @@ function trInsp_(g, G, W){
   if(!g.sns.length){
     var ns=L.filter(function(it){ return /^NO_?SN$/i.test(String(it.sn).trim()); })[0], wait=["inv","ship","use"].map(trS_); if(wait.indexOf("load")>=0) return ["검사", ["wt","불러오는 중"], G('출고한 S/N을 찾는 중')];
     if(!g.outN) return ["검사", ["wt","출고 전"], '받아야 할 검사: '+trE_(need.map(lbl).join(", ")||"MASTER 없음")+G('검사 기록은 도번 + S/N으로만 있어, 출고할 때 S/N이 정해지면 나옴')];
-    if(ns){ h=QC_COLS.filter(function(q){ return ns[q.key]; }).map(function(q){ return trE_(lbl(q)+" "+D(ns[q.key])); }).join(" · "); return ["검사", ["pt","도번 기준"], '도번 전체의 가장 최근 검사일: '+(h||"없음")+W('S/N 없는 제품이라 이 관리번호의 검사라고 확정할 수 없음')]; }
+    if(ns){ h=QC_COLS.filter(function(q){ return ns[q.key] && (!need.length || M[q.key]==="Y"); }).map(function(q){ return trE_(lbl(q)+" "+D(ns[q.key])); }).join(" · "); return ["검사", ["pt","도번 기준"], '도번 전체의 가장 최근 검사일: '+(h||"없음")+W('S/N 없는 제품이라 이 관리번호의 검사라고 확정할 수 없음')]; }
     return ["검사", ["no","확인 불가"], G('출고 기록에 S/N이 없어 검사 기록과 이을 수 없음')]; }
-  var S=(__tr.sn && g.sns.indexOf(__tr.sn)>=0)?[__tr.sn]:g.sns, cols=QC_COLS.filter(function(q){ return M[q.key]==="Y" || S.some(function(s){ return by[s] && by[s][q.key]; }); }), all=0, got=0;
+  var S=(__tr.sn && g.sns.indexOf(__tr.sn)>=0)?[__tr.sn]:g.sns, cols=QC_COLS.filter(function(q){ return need.length?M[q.key]==="Y":S.some(function(s){ return by[s] && by[s][q.key]; }); }), all=0, got=0;
   h=cols.map(function(q){ var ds=[], n=0; S.forEach(function(s){ var v=by[s] && by[s][q.key]; if(v){ n++; if(v!=="O" && ds.indexOf(v)<0) ds.push(v); } }); if(M[q.key]==="Y"){ all+=S.length; got+=n; } ds.sort();
     return '<span style="white-space:nowrap;'+(M[q.key]==="Y" && n<S.length?'color:#B42318;font-weight:700;':'')+'">'+trE_(lbl(q))+' '+n+'/'+S.length+(ds.length?(' ('+trE_(trMD_(ds[0]))+(ds.length>1?('~'+trE_(trMD_(ds[ds.length-1]))):'')+')'):'')+'</span>'; }).join(' · ');
   if(!need.length) h+=G('검사 MASTER가 없어 받아야 할 검사를 알 수 없음');
@@ -36564,8 +36585,12 @@ function insGateDoneToday_(rows, draw, type, targetTail, needKey){
       else      { good = Number(r.goodCnt)||0; }                              // 치수양품수
     } else {
       good = Number(r.goodCnt)||0;
+      // [수정 2026-12-28] BOLT는 TAP이 체크된 줄만 — 수량은 공정검사수(없으면 검사수) − 체결·누락 (TAP만 따로 검사한 줄은 외관 양품수가 0이라 전에는 안 한 것으로 봤음)
+      if(type==="incoming" && needKey==="bolt"){ if(!r.tap) continue; good=Math.max(good, (Number(r.tapCnt)||Number(r.insCnt)||0)-(Number(r.p_fst)||0)-(Number(r.p_mis)||0)); }
     }
     if(!(good>0)) continue;                                     // 양품수 없음 → 미완료
+    // [수정 2026-12-28] 기능검사는 그 항목이 체크된 줄만 완료 — 전에는 기능양품수만 있으면 LEAK·FLOW·가압·진공을 모두 완료로 봐서 하나만 해도 출하 판정을 통과했음
+    if((type==="measureL" || type==="measureS") && INS_FN_MAP[needKey]){ var __fv=r[INS_FN_MAP[needKey]]; if(!(needKey==="pressure"?String(__fv==null?"":__fv).trim():__fv)) continue; }
     if(type==="incoming" && needKey==="led" && !r.led) continue;   // [추가] LED는 그 행에 LED 체크가 있어야 완료
     if(needKey==="tchole" && !(type==="incoming" && r.tc)) continue;   // [추가 2026-12-15] TC HOLE은 수입 일보 TC 체크 행만
     var def=(typeof insRowDefect_==="function")?insRowDefect_(type,r):null; var bad=def?def.qty:0;
@@ -42691,6 +42716,10 @@ function dqSave_(){ if(!__dq) return; var q=__dq, b=document.getElementById("dq-
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
   { rev:"10.25", date:"2026-12-28", items:[
+    ["수주~출하 흐름","제품 추적 창: 소재 입고 칸에 고객 사급 소재(AL3003 등)의 할당 받은 날·소재 개수·작업 지시일 표시 (사급품 › 소재의 할당 기록, 예: 26-493-2)"],
+    ["출하 판정","출하 판정·검사이력조회: BOLT는 수입검사 일보에서 TAP을 체크한 줄만 완료로 인정 — 전에는 외관 양품수만 있으면 완료로 봤음. TAP만 따로 검사한 줄(외관 검사수 0)도 이제 완료로 인정"],
+    ["출하 판정","출하 판정·검사이력조회: 측정실 일보에서 체크한 기능검사(LEAK·FLOW·가압·진공)만 완료로 인정 — 전에는 하나만 체크해도 나머지까지 완료로 봤음 (예: M200-001-015 진공만 하고 통과). 체크를 빠뜨리면 미검사로 나옴"],
+    ["수주~출하 흐름","제품 추적 창: 진공처럼 받을 필요 없는 검사에 날짜가 나오던 것 수정 — 검사이력조회와 같이 MASTER 필수 검사만 표시하고, 기능검사는 일보에 체크된 항목만 인정 (예: 26-314-4, 26-314-11) · Mill sheet 등록이 없을 때 '불러오지 못함'으로 나오던 문구와 MES 미종료 안내 문구 수정"],
     ["수주~출하 흐름","제품 추적 창 추가 — MAIN 표·카드 확대창과 수주~출하 흐름에서 관리번호를 누르면 소재 입고·가공·외주·검사·포장/출고·세정·납품을 한 창에 표시. S/N을 누르면 그 S/N 검사만, 창 위에서 관리번호·S/N 검색. 보기 전용이며 기록이 없으면 '기록 없음'"],
     ["검사 일보","제품입출고현황: 출하검사 부적합을 나중에 조치완료하면 어느 날짜 파일에도 안 나오던 것 수정 — 조치완료일 날짜로 입고(분출·출고No가 있으면 출고도) 기록, 비고 '조치완료 (검사일 12/22)'. 폐기와 새 줄로 재검사한 것은 제외, 12/21까지 검사분은 이미 입고돼 있어 출고만 기록 (예: 55999-00, M200-005-50C S/N 275)"],
     ["검사 일보","수입검사 [소재]에 '관리번호' 칸 추가 — ORDER NO(예: 26-641-29)를 넣으면 MAIN에서 도번이 자동으로 들어가고, MAIN에 없는 번호나 도번이 다르면 안내 문구 표시. 휴대폰 입력창·QR 스캔·도번 검색에서도 사용. 예전 소재 줄은 비고에 적힌 관리번호를 이 칸에 표시 (제품 화면·검사일보 엑셀 양식은 그대로)"],
