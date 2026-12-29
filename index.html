@@ -15961,7 +15961,7 @@ function chgCmpSrc_(im, sz){ return im.d || ("https://drive.google.com/thumbnail
 function chgCmpN_(id){ var r=__cc.m[id]; return r?(r.p||[]).reduce(function(n,x){ return n+(x.bi||[]).length+(x.ai||[]).length; },0):0; }
 // 창을 열 때: 저장된 비교 내용을 편집용으로 복사
 function chgCmpOpen_(id, keep){ var host=document.getElementById("ccmp"); if(!host) return;
-  if(!keep || !__cc.ed){ var fill=function(){ var r=id&&__cc.m[id]; return { id:id||"", p:r?JSON.parse(JSON.stringify(r.p||[])):[], ord:(r&&r.ord)||"", dirty:false, old:r?chgCmpIds_(r.p):[] }; };
+  if(!keep || !__cc.ed){ var fill=function(){ var r=id&&__cc.m[id]; return { id:id||"", p:r?JSON.parse(JSON.stringify(r.p||[])):[], ord:(r&&r.ord)||"", chk:(r&&r.chk)||null, dirty:false, old:r?chgCmpIds_(r.p):[] }; };
     var ed=__cc.ed=fill(); ed.wait=!__cc.ok;
     chgCmpLoad_(function(){ if(__cc.ed!==ed) return; if(!ed.dirty){ __cc.ed=ed=Object.assign(fill(), { wait:false }); } else ed.wait=false; chgCmpDraw_(); }); }
   chgCmpDraw_(); }
@@ -15983,17 +15983,20 @@ function chgCmpDraw_(){ var h=document.getElementById("ccmp"), ed=__cc.ed; if(!h
       +'<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">'+(ed.p.length<CCMP_MAXP?'<button type="button" class="ccmp-b" data-ca="add">＋ 비교 줄 추가</button>':'')+'<button type="button" class="ccmp-b" data-ca="print">🖨 전후 비교표 인쇄 (PCN 형식)</button></div>'
       +'<div style="border-top:1px dashed #C9D3E0;padding-top:8px;"><div style="font-size:12.5px;font-weight:800;color:#1F2A44;margin-bottom:5px;">🏷 변경 초품 표시 <span style="font-size:11px;font-weight:600;color:#667085;">작업지시서·제품에 붙이는 표시</span></div>'
         +'<div style="display:flex;gap:6px;flex-wrap:wrap;"><input id="ccmp-ord" value="'+E(ed.ord||"")+'" placeholder="초품 ORDER NO. (예: 26-851-8) 여러 개는 쉼표" style="flex:1 1 200px;"><button type="button" class="ccmp-b" data-ca="tag">🖨 변경 초품 표시 인쇄</button></div>'
+        +'<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;align-items:center;"><span style="font-size:11.5px;color:#667085;">확인 칸:</span>'+CHG_FACHK.map(function(k){ var on=chgFaChk_(c,ed).indexOf(k)>=0; return '<button type="button" class="ccmp-o" data-ck2="'+k+'" aria-pressed="'+on+'"'+(on?' style="background:#0B5CAB;color:#fff;border-color:#0B5CAB;"':'')+'>'+(on?'✓ ':'')+k+'</button>'; }).join("")+'<span style="font-size:11px;color:#98A2B3;">'+(ed.chk?'직접 고름':'변경 구분에 맞춰 자동')+'</span></div>'
         +(ords.length?'<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;align-items:center;"><span style="font-size:11.5px;color:#667085;">납품 전 주문:</span>'+ords.map(function(o){ return '<button type="button" class="ccmp-o" data-co="'+E(o.orderNo)+'">'+E(o.orderNo)+' · '+E(String(o.dueDate||"").slice(5))+' · '+E(o.qty)+'개</button>'; }).join("")+'</div>':'')+'</div>');
   var pick=function(files,key){ var a=key.split("|"), i=+a[0], k=a[1], L=ed.p[i][k+"i"]=ed.p[i][k+"i"]||[], fs=[].filter.call(files||[],function(f){ return /^image\//.test(f.type||""); });
     if(files && files.length && !fs.length){ alert("사진 파일만 넣을 수 있습니다."); return; } if(L.length+fs.length>CCMP_MAXI){ alert("한 칸에 사진은 "+CCMP_MAXI+"장까지 넣을 수 있습니다."); fs=fs.slice(0,CCMP_MAXI-L.length); }
     fs.forEach(function(f){ chgCmpShrink_(f).then(function(d){ if(__cc.ed!==ed) return; chgCmpPull_(); if(L.length<CCMP_MAXI) L.push({ d:d }); ed.dirty=true; chgCmpDraw_(); }, function(){ alert("사진을 읽지 못했습니다: "+(f.name||"")+"\nJPG 또는 PNG로 바꿔서 넣어 주세요."); }); }); };
+  var cs=document.querySelector('#chg-form [data-ck="cat"]'); if(cs && !cs.__fa){ cs.__fa=1; cs.addEventListener("change",function(){ setTimeout(function(){ if(__cc.ed!==ed) return; if(ed.chk){ ed.chk=null; ed.dirty=true; } chgCmpPull_(); chgCmpDraw_(); },0); }); }   // 구분을 바꾸면 확인 칸도 다시 자동
   h.oninput=function(e){ if(e.target.matches("[data-ct],#ccmp-ord")){ ed.dirty=true; chgCmpPull_(); } };
   h.onchange=function(e){ var k=e.target.getAttribute("data-cf"); if(k) pick(e.target.files,k); };
   h.onpaste=function(e){ var s=e.target.closest("[data-drop]"), fs=[].filter.call((e.clipboardData&&e.clipboardData.files)||[],function(f){ return /^image\//.test(f.type); }); if(s && fs.length){ e.preventDefault(); e.stopPropagation(); pick(fs,s.getAttribute("data-drop")); } };
   h.ondragover=function(e){ var s=e.target.closest("[data-drop]"); if(s){ e.preventDefault(); s.classList.add("over"); } };
   h.ondragleave=function(e){ var s=e.target.closest("[data-drop]"); if(s) s.classList.remove("over"); };
   h.ondrop=function(e){ e.preventDefault(); e.stopPropagation(); var s=e.target.closest("[data-drop]"); if(s){ s.classList.remove("over"); pick(e.dataTransfer&&e.dataTransfer.files,s.getAttribute("data-drop")); } };
-  h.onclick=function(e){ var b=e.target.closest("button"); if(!b) return; chgCmpPull_(); var x=b.getAttribute("data-cx"), r=b.getAttribute("data-cr"), a=b.getAttribute("data-ca"), o=b.getAttribute("data-co");
+  h.onclick=function(e){ var b=e.target.closest("button"); if(!b) return; chgCmpPull_(); var x=b.getAttribute("data-cx"), r=b.getAttribute("data-cr"), a=b.getAttribute("data-ca"), o=b.getAttribute("data-co"), k2=b.getAttribute("data-ck2");
+    if(k2){ var kl=chgFaChk_(chgCmpCur_(),ed), ki=kl.indexOf(k2); if(ki>=0){ if(kl.length<2) return; kl.splice(ki,1); } else kl.push(k2); ed.chk=kl; ed.dirty=true; chgCmpDraw_(); return; }
     if(x){ var q=x.split("|"); ed.p[+q[0]][q[1]+"i"].splice(+q[2],1); ed.dirty=true; chgCmpDraw_(); }
     else if(r!=null){ var row=ed.p[+r]; if(((row.bi||[]).length+(row.ai||[]).length) && !confirm((+r+1)+"번 비교 줄을 사진과 함께 지울까요?")) return; ed.p.splice(+r,1); ed.dirty=true; chgCmpDraw_(); }
     else if(a==="add"){ ed.p.push(chgCmpRow_()); ed.dirty=true; chgCmpDraw_(); }
@@ -16008,7 +16011,7 @@ function chgCmpUpload_(name){ var ed=__cc.ed; if(!ed||!ed.dirty) return null; ch
   if(!todo.length) return null; var btn=document.getElementById("chg-save-btn"), n=0;
   return todo.reduce(function(p,t){ return p.then(function(){ if(btn){ btn.disabled=true; btn.textContent="사진 올리는 중… "+(++n)+"/"+todo.length; } return pfImgUpload_(t[0].d, t[1], "custnote").then(function(o){ t[0].id=o.id; delete t[0].d; }); }); }, Promise.resolve()); }
 function chgCmpPut_(id){ var ed=__cc.ed; if(!ed||!ed.dirty) return; var p=chgCmpClean_(ed.p).map(function(r){ return { t:String(r.t||"").trim(), b:String(r.b||"").trim(), a:String(r.a||"").trim(), bi:(r.bi||[]).map(function(i){ return {id:i.id}; }), ai:(r.ai||[]).map(function(i){ return {id:i.id}; }) }; });
-  var now=chgCmpIds_(p), gone=ed.old.filter(function(i){ return now.indexOf(i)<0; }); __cc.mine[id]={ p:p, ord:String(ed.ord||"").trim(), ts:Date.now(), by:(typeof ftWho_==="function"?ftWho_():"") }; __cc.m=chgCmpMerge_(__cc.m); ed.dirty=false;
+  var now=chgCmpIds_(p), gone=ed.old.filter(function(i){ return now.indexOf(i)<0; }); __cc.mine[id]={ p:p, ord:String(ed.ord||"").trim(), chk:ed.chk||undefined, ts:Date.now(), by:(typeof ftWho_==="function"?ftWho_():"") }; __cc.m=chgCmpMerge_(__cc.m); ed.dirty=false;
   chgCmpSend_(function(ok){ if(ok){ if(gone.length) try{ pfImgTrash_(gone); }catch(_){} try{ qShareToast_("📷 변경 전·후 비교 저장됨 — 다른 PC에서도 보입니다", true); }catch(_){} chgRefreshViews_(); setTimeout(function(){ chgCmpLoad_(null, true); }, 9000); }
     else try{ qShareToast_("⚠ 변경 전·후 비교 저장 실패 — 이 변경점을 다시 열어 저장해 주세요", false); }catch(_){} }); }
 (window.__afterEnter=window.__afterEnter||[]).push(function(){ setTimeout(function(){ chgCmpLoad_(chgRefreshViews_); }, 6000); });
@@ -16033,17 +16036,23 @@ function chgCmpPrint_(c, ed){ var E=chgEsc_, rev=chgIsRev_(c), P=chgCmpPairs_(c,
     +(rev?row("기존 제품 처리", E([c.stockAction,c.stockDate].filter(Boolean).join(" · "))):row("고객 통보", E([c.notify,c.notifyDate].filter(Boolean).join(" · "))))+row("특이 사항", nl(c.note))
     +row("작성 / 승인", '작성 '+E(c.reporter||"")+' &nbsp;&nbsp;/&nbsp;&nbsp; 승인 '+E([c.approve,c.approveDate].filter(Boolean).join(" ")))+'</table></body></html>'); }
 // 🏷 변경 초품 표시 — 작업지시서·제품에 부착 (A4 1장에 2매, ORDER NO.마다 1매)
+// [추가 2026-12-29] 변경 초품 확인 칸 — 변경 구분에 맞는 것만 (창에서 눌러 바꾸면 그 변경점에 저장)
+var CHG_FACHK=["수입","가공","측정","포장","출하"];
+function chgFaChk_(c, ed){ if(ed && ed.chk && ed.chk.length) return CHG_FACHK.filter(function(k){ return ed.chk.indexOf(k)>=0; });
+  var t=chgIsRev_(c)?"":String(c.cat||"");
+  if(/포장/.test(t)) return ["포장","출하"]; if(/상호명/.test(t)) return ["수입","출하"]; if(/검사방법|측정방법|측정장비/.test(t)) return ["측정","출하"];
+  if(/표면처리/.test(t)) return ["수입","측정","출하"]; if(/재질|Maker/.test(t)) return ["수입","가공","측정","출하"]; return ["가공","측정","출하"]; }
 function chgFaTag_(c, ed){ var E=chgEsc_, O=String(ed.ord||"").split(/[,\s]+/).filter(Boolean); if(!O.length){ if(!confirm("초품 ORDER NO.가 비어 있습니다. 손으로 적을 수 있게 빈칸으로 인쇄할까요?")) return; O=[""]; }
-  var P=chgCmpPairs_(c,ed), x=P.filter(function(r){ return (r.bi||[]).length||(r.ai||[]).length; })[0]||P[0], nm=chgCmpName_(c), what=chgIsRev_(c)?("도면 Rev "+(c.oldRev||"?")+" → "+(c.newRev||"?")):(c.cat||"");
+  var K=chgFaChk_(c,ed), P=chgCmpPairs_(c,ed), x=P.filter(function(r){ return (r.bi||[]).length||(r.ai||[]).length; })[0]||P[0], nm=chgCmpName_(c), what=chgIsRev_(c)?("도면 Rev "+(c.oldRev||"?")+" → "+(c.newRev||"?")):(c.cat||"");
   var side=function(t,txt,L,col){ return '<td class="sd"><div class="sh" style="background:'+col+';">'+t+'</div><div class="tx">'+E(txt||"")+'</div>'+(L&&L[0]?'<div class="im"><img src="'+chgCmpSrc_(L[0],1200)+'" referrerpolicy="no-referrer"></div>':'')+'</td>'; };
   var tag=function(o){ return '<div class="tag"><div class="hd"><span>변경 초품</span><small>변경 적용 후 첫 제품 · 중점 확인</small><b>'+chgGrade_(c)+'등급</b></div>'
     +'<table><tr><th>ORDER NO.</th><td class="big">'+E(o)+'</td><th>도번</th><td class="big">'+E(c.part||"")+'</td></tr><tr><th>품명</th><td>'+E(nm)+'</td><th>적용일 · S/N</th><td>'+E([c.applyDate,c.fromSn?(c.fromSn+"부터"):""].filter(Boolean).join(" · "))+'</td></tr><tr><th>변경 구분</th><td colspan="3">'+E(what)+(x.t?(' · '+E(x.t)):'')+'</td></tr></table>'
     +'<table class="cmp"><tr>'+side("변경 전",x.b,x.bi,"#667085")+side("변경 후",x.a,x.ai,"#0B5CAB")+'</tr></table>'
-    +'<table class="ok"><tr><th>가공 확인</th><td></td><th>측정 확인</th><td></td><th>출하 확인</th><td></td><th>판정</th><td>□ 합격 &nbsp;□ 불합격</td></tr></table></div>'; };
+    +'<table class="ok"><tr>'+K.map(function(k){ return '<th>'+k+' 확인 <small>(이름·날짜)</small></th>'; }).join("")+'<th style="width:40mm;">판정</th></tr><tr>'+K.map(function(){ return '<td></td>'; }).join("")+'<td style="text-align:center;">□ 합격 &nbsp;□ 불합격</td></tr></table></div>'; };
   qmsPrintHtml_('<html><head><meta charset="utf-8"><title>변경 초품 표시</title><style>@page{size:A4 portrait;margin:8mm;}*{box-sizing:border-box;}body{font-family:"Malgun Gothic",sans-serif;margin:0;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact;}'
     +'.tag{width:190mm;height:134mm;border:1.2mm solid #0B5CAB;margin:0 auto 7mm;padding:2.5mm;page-break-inside:avoid;overflow:hidden;display:flex;flex-direction:column;}.tag:nth-child(2n){margin-bottom:0;page-break-after:always;}.tag:last-child{page-break-after:auto;}'
     +'.hd{background:#0B5CAB;color:#fff;padding:1.5mm 4mm;display:flex;align-items:center;gap:4mm;}.hd span{font-size:21pt;font-weight:800;letter-spacing:2px;}.hd small{font-size:10pt;flex:1;}.hd b{font-size:13pt;border:0.4mm solid #fff;border-radius:2mm;padding:0 3mm;}'
-    +'table{border-collapse:collapse;width:100%;table-layout:fixed;margin-top:1.5mm;flex:none;}th,td{border:0.3mm solid #555;padding:1mm 2mm;font-size:10pt;line-height:1.25;overflow-wrap:anywhere;}th{background:#E7F0FA;width:14%;white-space:nowrap;}.big{font-size:13pt;font-weight:800;}.sd{vertical-align:top;padding:0;height:64mm;}.sh{color:#fff;text-align:center;font-weight:800;font-size:11pt;}.tx{padding:0.8mm 2mm;font-size:9.5pt;max-height:12mm;overflow:hidden;text-align:center;}.im{height:46mm;display:flex;align-items:center;justify-content:center;}.im img{max-width:100%;max-height:45mm;object-fit:contain;}.ok th{width:10.5%;font-size:9pt;padding:1mm;}.ok td{height:9mm;font-size:8.5pt;padding:1mm;white-space:nowrap;}</style></head><body>'+O.map(tag).join("")+'</body></html>'); }
+    +'table{border-collapse:collapse;width:100%;table-layout:fixed;margin-top:1.5mm;flex:none;}th,td{border:0.3mm solid #555;padding:1mm 2mm;font-size:10pt;line-height:1.25;overflow-wrap:anywhere;}th{background:#E7F0FA;width:14%;white-space:nowrap;}.big{font-size:13pt;font-weight:800;}.sd{vertical-align:top;padding:0;height:64mm;}.sh{color:#fff;text-align:center;font-weight:800;font-size:11pt;}.tx{padding:0.8mm 2mm;font-size:9.5pt;max-height:12mm;overflow:hidden;text-align:center;}.im{height:46mm;display:flex;align-items:center;justify-content:center;}.im img{max-width:100%;max-height:45mm;object-fit:contain;}.ok th{width:auto;font-size:9pt;padding:0.6mm;text-align:center;}.ok small{font-size:7pt;font-weight:400;}.ok td{height:9mm;font-size:8.5pt;padding:1mm;white-space:nowrap;}</style></head><body>'+O.map(tag).join("")+'</body></html>'); }
 
 // ── 신고서 엑셀 (단계 이력 포함)
 // ===== [추가] 📄 PCN 불러오기 — PCN 승인 신청서(pptx)의 '변경 개요' 표(No·공장·변경 내용·5M+1E·등급·적용 예정일)를 한 줄씩 변경점으로 등록 =====
@@ -43084,7 +43093,8 @@ var QMS_REV_LOG = [
     ["NCR","NCR을 저장하기 전에도 보고서에 현재 위치가 나오고 바로 기록할 수 있음 (고객 부적합은 저장 후)"],
     ["NCR","부적합품 현재 위치에 작업 진행·추가 검사 추가 (재검사 대기 다음)"],
     ["NCR","NCR 보고서 출력을 세로 A4 1장으로 맞춤: 내용이 길면 사진이 자동으로 줄어듦"],
-    ["NCR","검사일보에 조치완료일을 넣고 저장하면 NCR의 비어 있는 처리 완료일에 자동으로 들어감. 직접 적은 날짜는 바꾸지 않고, 자동으로 들어간 날짜는 조치완료일을 고치거나 지우면 따라감"]
+    ["NCR","검사일보에 조치완료일을 넣고 저장하면 NCR의 비어 있는 처리 완료일에 자동으로 들어감. 직접 적은 날짜는 바꾸지 않고, 자동으로 들어간 날짜는 조치완료일을 고치거나 지우면 따라감"],
+    ["변경점","변경 초품 표시의 확인 칸을 변경 구분에 맞게 자동 표시 (포장 변경은 포장·출하만). 창에서 눌러 바꿀 수 있음"]
   ]},
   { rev:"10.25", date:"2026-12-28", items:[
     ["수주~출하 흐름","제품 추적 창: 소재 입고 칸에 고객 사급 소재(AL3003 등)의 할당 받은 날·소재 개수·작업 지시일 표시 (사급품 › 소재의 할당 기록, 예: 26-493-2)"],
