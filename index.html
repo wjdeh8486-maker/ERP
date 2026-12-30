@@ -3028,6 +3028,7 @@ var QMS_GS_URL = "https://script.google.com/macros/s/AKfycbyGUt0yGmidzisFSPjwb2X
             <button class="tab-btn qtool-item" data-qtab="ncr" style="display:block;width:100%;text-align:left;margin:2px 0;border-radius:7px;">📁 NCR 대장</button>
             <button class="tab-btn qtool-item" data-qtab="edu" style="display:block;width:100%;text-align:left;margin:2px 0;border-radius:7px;">👥 교육/자격</button>
             <button class="tab-btn qtool-item" data-qtab="chg" style="display:block;width:100%;text-align:left;margin:2px 0;border-radius:7px;">🔄 변경점 관리</button>
+            <button class="tab-btn qtool-item" data-qtab="sim" style="display:block;width:100%;text-align:left;margin:2px 0;border-radius:7px;">🔀 유사품 확인</button>
           </div>
         </div>
       </div>
@@ -3043,6 +3044,7 @@ var QMS_GS_URL = "https://script.google.com/macros/s/AKfycbyGUt0yGmidzisFSPjwb2X
       <div class="tab-panel" id="qpanel-ncr"></div>
       <div class="tab-panel" id="qpanel-edu"></div>
       <div class="tab-panel" id="qpanel-chg"></div>
+      <div class="tab-panel" id="qpanel-sim"></div>
     </div>
     <!-- ===================== 문서 Master (품질문서 관리) VIEW ===================== -->
     <div id="topbar-docmaster" class="topbar" style="display:none;">
@@ -3285,6 +3287,7 @@ var QMS_GS_URL = "https://script.google.com/macros/s/AKfycbyGUt0yGmidzisFSPjwb2X
             <input type="file" id="insrep-importFile" accept=".xlsx,.xls" style="display:none;">
             <button type="button" id="insrep-importBtn" style="background:#7A5A2A;color:#fff;border:none;border-radius:8px;padding:9px 12px;font-weight:700;cursor:pointer;">📤 엑셀 업로드</button>
             <button type="button" id="insrep-sheetAllBtn" style="background:#0B5CAB;color:#fff;border:none;border-radius:8px;padding:9px 12px;font-weight:700;cursor:pointer;" title="과거까지 전체를 시트에서 불러오기(느릴 수 있음)">📂 전체 불러오기</button>
+            <button type="button" id="insrep-rcBtn" style="background:#B42318;color:#fff;border:none;border-radius:8px;padding:9px 12px;font-weight:700;cursor:pointer;" title="공유본이나 복구 파일에는 있는데 시트에서 빠진 줄을 다시 넣기">🧯 빠진 기록 되살리기</button>
             <button type="button" id="insrep-saveFolderBtn" style="background:#334155;color:#fff;border:none;border-radius:8px;padding:9px 12px;font-weight:700;cursor:pointer;" title="PC 크롬/엣지에서 저장 폴더 지정">📁 저장 폴더 지정</button>
             <div class="mm-lab">부적합</div>
             <button type="button" id="insrep-costBtn" style="background:#7A3EA8;color:#fff;border:none;border-radius:8px;padding:9px 12px;font-weight:700;cursor:pointer;" title="부적합 불량수량 × 발주단가 = 실패비용(COPQ) 추정">💰 실패비용</button>
@@ -5292,6 +5295,7 @@ function insrepActive(){ var v=document.getElementById("view-insrep"); return !!
 function dispatchActive(){ var v=document.getElementById("view-dispatchlist"); return !!(v && v.classList.contains("active")); }
 function scanOnDecode(decoded){
   var code=String(decoded||"").trim(); if(!code) return;
+  if(window.__simScan){ var __sf=window.__simScan; scanBeep(); scanClose(); __sf(code); return; }   // 유사품 라벨 대조
   // 검사 일보 화면이 열려 있으면(플래그와 무관하게) 스캔은 항상 검사 일보로 → 통합검색으로 새지 않음
   if(window.__insScanTarget || insrepActive()){
     var now=Date.now();
@@ -5325,7 +5329,7 @@ function scanStop(){
     catch(_){ __scanner=null; }
   }
 }
-function scanClose(){ scanStop(); var ov=document.getElementById("scan-overlay"); if(ov) ov.style.display="none"; window.__scanContinuous=false; window.__insScanTarget=false; window.__dispatchScanTarget=false; window.__invScanTarget=false; __scanLast=""; }
+function scanClose(){ scanStop(); var ov=document.getElementById("scan-overlay"); if(ov) ov.style.display="none"; window.__scanContinuous=false; window.__insScanTarget=false; window.__dispatchScanTarget=false; window.__invScanTarget=false; window.__simScan=null; __scanLast=""; }
 // 생산공정현황이 아직 없으면 즉시 불러온다(특히 모바일에서 메인 로드 전 스캔 대비)
 function scanEnsureProcessData(){
   if(typeof processData!=="undefined" && processData.length) return Promise.resolve();
@@ -14852,6 +14856,7 @@ function renderQualityAll(){
   try{ renderNcrPanel(); }catch(e){}
   try{ renderEduPanel(); }catch(e){}
   try{ renderChgPanel(); }catch(e){}
+  try{ renderSimPanel(); }catch(e){}
   try{ renderGoalPanel(); }catch(e){}
 }
 /* ===== 고객부적합 (출하검사와 동일한 구성: KPI → 월별 추이 그래프/표 → 주차별 → 상세 → 유형) ===== */
@@ -16053,6 +16058,145 @@ function chgFaTag_(c, ed){ var E=chgEsc_, O=String(ed.ord||"").split(/[,\s]+/).f
     +'.tag{width:190mm;height:134mm;border:1.2mm solid #0B5CAB;margin:0 auto 7mm;padding:2.5mm;page-break-inside:avoid;overflow:hidden;display:flex;flex-direction:column;}.tag:nth-child(2n){margin-bottom:0;page-break-after:always;}.tag:last-child{page-break-after:auto;}'
     +'.hd{background:#0B5CAB;color:#fff;padding:1.5mm 4mm;display:flex;align-items:center;gap:4mm;}.hd span{font-size:21pt;font-weight:800;letter-spacing:2px;}.hd small{font-size:10pt;flex:1;}.hd b{font-size:13pt;border:0.4mm solid #fff;border-radius:2mm;padding:0 3mm;}'
     +'table{border-collapse:collapse;width:100%;table-layout:fixed;margin-top:1.5mm;flex:none;}th,td{border:0.3mm solid #555;padding:1mm 2mm;font-size:10pt;line-height:1.25;overflow-wrap:anywhere;}th{background:#E7F0FA;width:14%;white-space:nowrap;}.big{font-size:13pt;font-weight:800;}.sd{vertical-align:top;padding:0;height:64mm;}.sh{color:#fff;text-align:center;font-weight:800;font-size:11pt;}.tx{padding:0.8mm 2mm;font-size:9.5pt;max-height:12mm;overflow:hidden;text-align:center;}.im{height:46mm;display:flex;align-items:center;justify-content:center;}.im img{max-width:100%;max-height:45mm;object-fit:contain;}.ok th{width:auto;font-size:9pt;padding:0.6mm;text-align:center;}.ok small{font-size:7pt;font-weight:400;}.ok td{height:9mm;font-size:8.5pt;padding:1mm;white-space:nowrap;}</style></head><body>'+O.map(tag).join("")+'</body></html>'); }
+
+/* ==================== [추가 2026-12-30] 🔀 유사품(혼입) 확인 ====================
+   · 목록: PC의 '유사품 검출' 프로그램이 도면을 비교해 만든 유사품목록.json → [목록 불러오기] → 공유키 simList
+     (고객 도면 치수가 들어 있으므로 이 파일 안에는 넣지 않음)
+   · 기록: 공유키 simChk·simChk_분기 { ev:{ id:{…,ts} } }  p|A~B 구분 방법·숨김, r|도번 기준 사진, c|… 제품 확인, l|… 라벨 대조, w|… 잘못 고름
+   · 흐름: 제품 확인(어느 쪽인지 고르기) → 고객 라벨 부착 → 라벨 스캔 대조 → '출하 가능'
+   · 도면을 비교하지 못한 도번은 앞 도번·품명이 같으면 '?' 등급으로 자동 표시 */
+var SIM_G={ "동일":["도면 같음","#B42318","#FEE4E2"], "상":["매우 비슷","#B54708","#FEF0C7"], "중":["비슷","#475467","#EEF1F6"], "?":["도면 비교 전","#475467","#EEF1F6"] };
+var __sim={ L:null, ix:{}, scan:{}, ev:{}, ok:false, at:0, mine:{}, busy:false, wait:[], tab:"ship", q:"", f:"due", mf:"live", n:60 };
+function simE_(s){ return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+function simN_(s){ return String(s==null?"":s).trim().toUpperCase().replace(/\s+/g,""); }
+function simKey_(r){ return simN_(r&&(r.oldDrawingNo||r.partNo)); }
+function simPk_(a,b){ return "p|"+(a<b?a+"~"+b:b+"~"+a); }
+function simSet_(L){ if(!L || L.kind!=="simList" || !Array.isArray(L.p)) return false; __sim.L=L; __sim.ix={}; __sim.scan={}; (L.scan||[]).forEach(function(d){ __sim.scan[simN_(d)]=1; });
+  L.p.forEach(function(p){ var a=simN_(p[0]), b=simN_(p[1]); (__sim.ix[a]=__sim.ix[a]||[]).push({ d:b, g:p[2], m:p[3]||"", o:p[4]||"", w:p[5] }); (__sim.ix[b]=__sim.ix[b]||[]).push({ d:a, g:p[2], m:p[4]||"", o:p[3]||"", w:p[5] }); }); return true; }
+// 기록 키: 구분 방법·사진 = simChk, 확인·대조 기록 = 분기별 simChk_2026Q4 (오래 쌓여도 저장이 느려지지 않게)
+function simQt_(back){ var t=new Date(), q=t.getFullYear()*4+Math.floor(t.getMonth()/3)-(back||0); return Math.floor(q/4)+"Q"+(q%4+1); }
+function simKOf_(i, e){ return /^[pr]\|/.test(i)?"simChk":"simChk_"+(e.k0||simQt_(0)); }
+function simMine_(K){ return Object.keys(__sim.mine).filter(function(i){ return simKOf_(i,__sim.mine[i])===K; }); }
+function simMg_(sv, K){ var o=Object.assign({}, sv); simMine_(K).forEach(function(i){ var a=__sim.mine[i]; if(!o[i] || (Number(o[i].ts)||0)<a.ts) o[i]=a; else if(o[i].ts>a.ts) delete __sim.mine[i]; }); return o; }
+function simHas_(sv, K){ return simMine_(K).every(function(i){ return sv[i] && (Number(sv[i].ts)||0)>=__sim.mine[i].ts; }); }
+function simLoad_(cb, force){ if(__sim.ok && !force && Date.now()-__sim.at<60000){ cb&&cb(); return; } if(cb) __sim.wait.push(cb); if(__sim.loading) return; __sim.loading=true;
+  var KS=["simChk","simChk_"+simQt_(0),"simChk_"+simQt_(1)], left=KS.length+1, got=[], bad=false;
+  var end=function(){ if(--left) return; __sim.loading=false; __sim.at=Date.now(); __sim.ok=!bad; if(!bad){ var ev={}; got.forEach(function(x){ Object.assign(ev, simMg_(x[1],x[0])); }); __sim.ev=ev; if(got.some(function(x){ return !simHas_(x[1],x[0]); }) && !__sim.busy) simSend_(); } var w=__sim.wait; __sim.wait=[]; w.forEach(function(f){ try{ f(); }catch(_){} }); };
+  KS.forEach(function(K){ ncrLocRead_(function(sv){ if(sv) got.push([K,sv]); else bad=true; end(); }, K); });
+  if(__sim.L && !force) end(); else { var once=false, fin=function(v){ if(once) return; once=true; if(v) simSet_(v); end(); }; setTimeout(function(){ fin(null); },25000); try{ qShareLoad_("simList", fin); }catch(_){ fin(null); } } }
+function simSend_(done){ __sim.busy=true; var KS={}; Object.keys(__sim.mine).forEach(function(i){ KS[simKOf_(i,__sim.mine[i])]=1; }); KS=Object.keys(KS); var end=function(ok){ __sim.busy=false; done&&done(ok); };
+  var next=function(){ var K=KS.shift(), n=0; if(!K){ __sim.ok=true; __sim.at=Date.now(); end(true); return; }
+    var step=function(){ ncrLocRead_(function(sv){ if(!sv){ end(false); return; } var o=simMg_(sv,K); __sim.ev=Object.assign({}, __sim.ev, o); if(simHas_(sv,K)){ next(); return; } if(n++>=3){ end(false); return; }
+        qSharePost_(qShareUrl_(), K, JSON.stringify({ v:1, ev:o })); setTimeout(step, 1800); }, K); }; step(); }; next(); }
+function simPut_(id, o, msg){ o.ts=Date.now(); if(!/^[pr]\|/.test(id) && !o.k0) o.k0=simQt_(0); __sim.ei=null; o.by=(typeof ftWho_==="function"?ftWho_():"")||""; __sim.mine[id]=o; __sim.ev[id]=o; simDraw_();
+  var go=function(){ if(__sim.busy){ setTimeout(go,700); return; } simSend_(function(ok){ qShareToast_(ok?("✅ "+(msg||"저장했습니다")):"⚠ 서버에 저장하지 못했습니다 — 인터넷을 확인하고 [새로고침]을 눌러 주세요 (이 화면을 닫지 마세요)", ok); simDraw_(); }); }; go(); }
+function simId_(t){ return t+"|"+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+// 주문 색인: 도번 → 납품 전 주문 / 품번 → 도번 / 앞도번+품명 → 도번
+function simIdx_(){ var L=(typeof mainData!=="undefined"&&Array.isArray(mainData))?mainData:[], c=__sim.c; if(c && c.L===L && c.n===L.length && Date.now()-c.t<60000) return c; c=__sim.c={ L:L, n:L.length, t:Date.now(), open:{}, pn:{}, nm:{}, fam:{}, dr:{} }; var y=String(new Date().getFullYear()-1);
+  L.forEach(function(r){ var d=simKey_(r); if(d.length<5) return; c.dr[d]=1; c.nm[d]=String(r.partName||""); var p=simN_(r.partNo); if(p.length>=5) (c.pn[p]=c.pn[p]||{})[d]=1;
+    if(String(r.orderNo||"") && String(r.shipped||"").trim()!=="납품완료") (c.open[d]=c.open[d]||[]).push(r);
+    var m=d.match(/^([A-Z]+\d+-\d+)-/), n=String(r.partName||"").toUpperCase().replace(/\s+/g," ").trim(); if(m && n.length>3 && String(r.dueDate||"")>=y) { var k=m[1]+"|"+n; (c.fam[k]=c.fam[k]||{})[d]=1; } }); return c; }
+function simFor_(draw){ var d=simN_(draw), c=simIdx_(), o=(__sim.ix[d]||[]).slice(), has={}; if(!d) return []; o.forEach(function(x){ has[x.d]=1; });
+  if(__sim.L){ var m=d.match(/^([A-Z]+\d+-\d+)-/), n=String(c.nm[d]||"").toUpperCase().replace(/\s+/g," ").trim(), f=m&&c.fam[m[1]+"|"+n]; if(f) Object.keys(f).forEach(function(x){ if(x!==d && !has[x] && !(__sim.scan[d] && __sim.scan[x])) o.push({ d:x, g:"?", m:"", o:"", w:0 }); }); }
+  return o.filter(function(x){ var e=__sim.ev[simPk_(d,x.d)]; return !(e&&e.x); }).map(function(x){ var e=__sim.ev[simPk_(d,x.d)], t=e&&e.pt; return t?Object.assign({},x,{ pm:t[d]||"", po:t[x.d]||"" }):x; }).sort(function(a,b){ return "동일상중?".indexOf(a.g.charAt(0))-"동일상중?".indexOf(b.g.charAt(0)); }); }
+function simDay_(n){ var t=new Date(); t.setDate(t.getDate()+n); return t.getFullYear()+"-"+("0"+(t.getMonth()+1)).slice(-2)+"-"+("0"+t.getDate()).slice(-2); }
+function simLive_(d){ var a=simDay_(-60), b=simDay_(45); return (simIdx_().open[d]||[]).some(function(r){ var x=String(r.dueDate||"").slice(0,10); return x>=a && x<=b; }); }
+function simEv_(t, ord, d){ var x=__sim.ei; if(!x || x.E!==__sim.ev){ x=__sim.ei={ E:__sim.ev, m:{} }; Object.keys(__sim.ev).forEach(function(i){ var e=__sim.ev[i]; if(!e || e.x || !e.o) return; var k=i.charAt(0)+"|"+e.o+"|"+e.d; (x.m[k]=x.m[k]||[]).push(Object.assign({ id:i }, e)); }); }
+  return (x.m[t+"|"+ord+"|"+d]||[]).slice().sort(function(a,b){ return a.ts-b.ts; }); }
+function simSt_(r){ var d=simKey_(r), o=String(r.orderNo), s=function(L){ return L.reduce(function(n,e){ return n+(Number(e.q)||0); },0); }, ck=s(simEv_("c",o,d)), lb=s(simEv_("l",o,d)), q=Number(r.qty)||0;
+  if(!ck) return { k:0, ck:0, lb:lb, t:"제품 확인 전", c:"#B42318", bg:"#FEE4E2" }; if(lb<ck) return { k:1, ck:ck, lb:lb, t:"라벨 대조 "+lb+" / "+ck, c:"#B54708", bg:"#FEF0C7" };
+  return { k:2, ck:ck, lb:lb, t:"출하 가능 "+ck+(ck<q?(" / "+q):"")+"개", c:"#fff", bg:"#1E7A46" }; }
+// 라벨 글자 판정: 품번·도번이 이 제품이면 ok, 유사품·다른 제품이면 bad, 알 수 없으면 none
+function simHit_(code, k){ if(!k || k.length<5) return false; var e=k.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"); return /^\d{8,}$/.test(k)?new RegExp("(^|\\D)"+e+"(\\D|$)").test(code):new RegExp("(^|[^0-9A-Z])"+e+"([^0-9A-Z]|$)").test(code); }
+function simJudge_(raw, r){ var code=String(raw||"").toUpperCase(), c=simIdx_(), d=simKey_(r), pn=simN_(r.partNo), mine=simHit_(code,d)||simHit_(code,pn), other="";
+  var keys=code.split(/[^0-9A-Z-]+/).concat(code.match(/\d{8,}/g)||[], code.match(/[A-Z]+\d+-\d+-\w+/g)||[]).filter(function(x){ return x.length>=5; });
+  keys.forEach(function(k){ if(k===d || k===pn) return; if(c.dr[k]) other=other||k; else if(c.pn[k] && !c.pn[k][d]) other=other||Object.keys(c.pn[k])[0]; });
+  simFor_(d).forEach(function(x){ if(simHit_(code,x.d)) other=x.d; }); if(other) return { r:"bad", d:other }; if(mine) return { r:"ok" };
+  if(simHit_(code, simN_(r.orderNo))) return { r:"ok" };
+  var pr=String(r.prNo||"").trim(); if(pr.length>=6 && simHit_(code,pr.toUpperCase())){ var ds={}; c.L.forEach(function(x){ if(String(x.prNo||"").trim()===pr) ds[simKey_(x)]=1; }); if(Object.keys(ds).length===1 && ds[d]) return { r:"ok" }; }
+  return { r:"none" }; }
+/* ---- 창 ---- */
+function simOv_(html, w){ var o=document.getElementById("sim-ov"); if(!o){ o=document.createElement("div"); o.id="sim-ov"; document.body.appendChild(o); } o.style.cssText="position:fixed;inset:0;z-index:9990;background:rgba(15,23,42,.55);display:flex;align-items:flex-start;justify-content:center;padding:20px 10px;overflow:auto;";
+  o.innerHTML='<div class="sim-w" style="max-width:'+(w||640)+'px;">'+html+'</div>'; o.onclick=function(e){ if(e.target.closest("[data-sx]")) simClose_(); }; return o; }
+function simClose_(){ var o=document.getElementById("sim-ov"); if(o) o.remove(); }
+function simHead_(t, sub){ return '<div class="sim-h"><div><b>'+t+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</div><button type="button" class="sim-b" data-sx="1" aria-label="닫기">✕</button></div>'; }
+function simRow_(ord, d){ return (simIdx_().open[d]||[]).filter(function(r){ return String(r.orderNo)===ord; })[0]; }
+function simPic_(d){ var e=__sim.ev["r|"+d]; return e && !e.x && e.ph ? chgCmpSrc_({ id:e.ph },900) : ""; }
+// ① 제품 확인: 도번을 가린 채 구분 내용만 보고 고름 (구분 내용이 없으면 도번을 보여 주고 도면으로 확인)
+function simCheck_(ord, d){ var r=simRow_(ord,d); if(!r) return; var all=simFor_(d), same=all.filter(function(x){ return x.g==="동일"; }), S=all.filter(function(x){ return x.g!=="동일"; }).slice(0,4), st=simSt_(r), left=Math.max(0,(Number(r.qty)||0)-st.ck);
+  if(!left){ alert("이 주문은 "+st.ck+"개를 모두 확인했습니다."); return; }
+  var my=[], mp=[]; S.forEach(function(x){ if(x.pm && mp.indexOf(x.pm)<0) mp.push(x.pm); if(x.m && my.indexOf(x.m)<0) my.push(x.m); });
+  var C=[{ d:d, pic:simPic_(d), pt:mp.join(" / "), t:mp.length?"":my.slice(0,2).join(" / ") }].concat(S.map(function(x){ return { d:x.d, pic:simPic_(x.d), pt:x.po||"", t:x.po?"":x.o, w:x.w }; }));
+  var blind=C.length>1 && C.every(function(x){ return x.pic||x.pt; }); C=C.map(function(x){ return [Math.random(),x]; }).sort(function(a,b){ return a[0]-b[0]; }).map(function(x){ return x[1]; });
+  var o=simOv_(simHead_("제품 확인", simE_(ord)+" · "+simE_(r.partName||"")+" · "+simE_(r.qty)+"개")
+    +'<div class="sim-n">한 번에 <b>한 종류만</b> 작업대에 두고, 손에 든 제품과 같은 것을 고르세요.'+(blind?' 도번은 고른 뒤에 나옵니다.':'')+'</div>'
+    +(same.length?'<div class="sim-n" style="background:#FEE4E2;color:#912018;">도면이 거의 같은 제품이 있습니다: <b>'+same.map(function(x){ return simE_(x.d)+" ("+simE_(simIdx_().nm[x.d]||"")+")"; }).join(", ")+'</b><br>모양으로는 구분할 수 없습니다. <b>각인·작업지시서의 도번</b>으로 확인하세요.</div>':'')
+    +(C.length>1?'<div class="sim-c">'+C.map(function(x,i){ return '<button type="button" data-pk="'+i+'"><b>'+(blind?"가나다라마".charAt(i):simE_(x.d))+'</b>'+(blind?'':'<span style="color:#667085;">'+simE_(simIdx_().nm[x.d]||"")+'</span>')+(x.pic?'<img src="'+simE_(x.pic)+'" referrerpolicy="no-referrer" alt="기준 사진">':'')+(x.pt?'<span class="pt">'+simE_(x.pt)+'</span>':(x.t?'<span>도면 자동 비교(참고) · 이쪽에만 있는 치수<br><b style="font-size:14px;">'+simE_(x.t)+'</b></span>':'<span>구분 내용 없음</span>'))+'</button>'; }).join("")+'</div>':'')
+    +(!blind && C.length>1?'<div class="sim-n">현장용 구분 방법이 아직 등록되지 않았습니다. <b>도면을 열어 비교한 뒤</b> 고르세요: '+C.map(function(x){ return (typeof dwgLink==="function")?dwgLink(x.d):simE_(x.d); }).join(" · ")+'</div>':'')
+    +'<div id="sim-res"></div>', 720);
+  var ok=function(){ document.getElementById("sim-res").innerHTML='<div class="sim-n" style="background:#ECFDF3;color:#1E7A46;font-size:15px;"><b>✓ '+simE_(d)+'</b> 이(가) 맞습니다.<div class="sim-f" style="margin-top:8px;"><label>확인한 수량 <input id="sim-q" type="number" min="1" max="'+left+'" value="1" style="width:80px;"> / 남은 '+left+'개</label><button type="button" class="sim-b on" id="sim-ok">확인 기록</button></div><div style="font-size:12px;margin-top:5px;">직접 보고 확인한 개수만 적으세요.</div></div>';
+    document.getElementById("sim-ok").onclick=function(){ var q=Math.floor(Number(document.getElementById("sim-q").value)||0); if(q<1||q>left){ alert("1에서 "+left+" 사이로 적어 주세요."); return; } simClose_(); simPut_(simId_("c"), { o:ord, d:d, q:q }, d+" "+q+"개 확인 기록"); }; };
+  o.querySelectorAll("[data-pk]").forEach(function(b){ b.onclick=function(){ var x=C[+b.getAttribute("data-pk")]; o.querySelectorAll("[data-pk]").forEach(function(z){ z.style.outline=""; }); b.style.outline="3px solid "+(x.d===d?"#1E7A46":"#D92D20");
+      if(x.d===d){ ok(); return; } document.getElementById("sim-res").innerHTML='<div class="sim-bad"><b>⛔ 다른 제품입니다</b>고른 것은 '+simE_(x.d)+', 이 주문은 '+simE_(d)+' 입니다.<br>제품을 따로 빼 두고 팀장에게 알려 주세요.</div>'; simPut_(simId_("w"), { o:ord, d:d, z:x.d }, "다른 제품으로 고른 기록을 남겼습니다"); }; });
+  if(C.length<2) document.getElementById("sim-res").innerHTML='<div class="sim-f"><button type="button" class="sim-b on" id="sim-eng">각인·작업지시서 도번이 '+simE_(d)+' 임을 확인함</button></div>', document.getElementById("sim-eng").onclick=ok; }
+// ② 라벨 대조: 카메라 또는 바코드 스캐너(입력칸 + Enter)
+function simLabel_(ord, d){ var r=simRow_(ord,d); if(!r) return; var draw=function(msg){ var st=simSt_(r), done=st.ck>0 && st.lb>=st.ck;
+    simOv_(simHead_("고객 라벨 대조", simE_(ord)+" · "+simE_(d)+(r.partNo?(" · 품번 "+simE_(r.partNo)):""))
+      +(msg||"")+(st.ck?'<div class="sim-n" style="font-size:15px;">확인한 제품 <b>'+st.ck+'개</b> · 대조한 라벨 <b>'+st.lb+'개</b></div>':'<div class="sim-bad"><b>⛔ 제품 확인을 먼저 하세요</b>유사품이 있는 제품입니다.</div>')
+      +(done?'<div class="sim-n" style="background:#1E7A46;color:#fff;font-size:18px;text-align:center;"><b>출하 가능</b></div>':(st.ck?'<div class="sim-f"><input id="sim-code" placeholder="스캐너로 찍거나 라벨의 품번 입력 후 Enter" autocomplete="off" style="flex:1 1 220px;"><label>라벨 1장당 <input id="sim-lq" type="number" min="1" value="1" style="width:64px;">개</label></div><div class="sim-f"><button type="button" class="sim-b on" id="sim-cam">📷 카메라로 스캔</button></div>':'')), 560);
+    var i=document.getElementById("sim-code"); if(!i) return; try{ i.focus(); }catch(_){} i.onkeydown=function(e){ if(e.key==="Enter"){ e.preventDefault(); take(i.value); } };
+    document.getElementById("sim-cam").onclick=function(){ window.__simScan=take; scanOpen(); }; };
+  var take=function(code){ code=String(code||"").trim(); if(!code) return; var lq=Math.max(1,Math.floor(Number((document.getElementById("sim-lq")||{}).value)||1)), st=simSt_(r), j=simJudge_(code,r), E=simE_(code.slice(0,80));
+    if(j.r==="bad"){ simPut_(simId_("b"), { o:ord, d:d, z:j.d, c:code.slice(0,80) }, "라벨 불일치 기록을 남겼습니다"); draw('<div class="sim-bad" style="font-size:16px;padding:26px 14px;"><b style="font-size:24px;">⛔ 라벨이 다릅니다</b>라벨: '+simE_(j.d)+'<br>이 주문: '+simE_(d)+'<br><br>출하하지 말고 제품과 라벨을 따로 빼 두세요.</div>'); return; }
+    if(j.r==="none"){ draw('<div class="sim-n" style="background:#FEF0C7;color:#7A2E0E;"><b>이 코드로는 품번을 알 수 없습니다.</b> 대조하지 않았습니다.<br>읽은 내용: '+E+'<br>라벨에 인쇄된 품번을 보고 아래에 입력하세요.</div>'); return; }
+    if(st.lb+lq>st.ck){ draw('<div class="sim-bad"><b>⛔ 확인한 수량보다 라벨이 많습니다</b>확인 '+st.ck+'개 · 라벨 '+(st.lb+lq)+'개. 확인하지 않은 제품이 있는지 보세요.</div>'); return; }
+    simPut_(simId_("l"), { o:ord, d:d, q:lq, c:code.slice(0,80) }, "라벨 일치"); draw('<div class="sim-n" style="background:#ECFDF3;color:#1E7A46;font-size:15px;"><b>✓ 라벨 일치</b> · '+E+'</div>'); };
+  draw(""); }
+// 구분 방법·기준 사진 등록
+function simEdit_(a, b){ var id=simPk_(a,b), e=__sim.ev[id]||{}, pt=e.pt||{}, x=(__sim.ix[a]||[]).filter(function(y){ return y.d===b; })[0]||{ m:"", o:"" }, nw={};
+  var col=function(d,t){ var p=simPic_(d); return '<div><b>'+((typeof dwgLink==="function")?dwgLink(d):simE_(d))+'</b><div class="sim-s">'+(t?'이쪽에만 있는 치수: '+simE_(t):'치수 차이를 찾지 못함')+'</div><textarea data-pt="'+simE_(d)+'" rows="3" placeholder="예: 뒷면 바깥쪽에 홀 3개 있음">'+simE_(pt[d]||"")+'</textarea><div data-pv="'+simE_(d)+'">'+(p?'<img src="'+simE_(p)+'" referrerpolicy="no-referrer" alt="기준 사진">':'')+'</div><label class="sim-b" style="display:inline-block;">📷 기준 사진<input type="file" accept="image/*" data-pf="'+simE_(d)+'" style="display:none;"></label></div>'; };
+  var o=simOv_(simHead_("구분 방법 등록", simE_(a)+" ↔ "+simE_(b))+'<div class="sim-n">현장에서 <b>눈으로 바로 보이는 차이</b>를 양쪽 모두 적으세요. 사진은 구분되는 부위를 같은 방향으로 찍으면 좋습니다.</div><div class="sim-2">'+col(a,x.m)+col(b,x.o)+'</div><div class="sim-f"><button type="button" class="sim-b on" id="sim-sv">저장</button><button type="button" class="sim-b" id="sim-hide">헷갈리지 않는 제품 (목록에서 빼기)</button></div>', 760);
+  o.querySelectorAll("[data-pf]").forEach(function(f){ f.onchange=function(){ var d=f.getAttribute("data-pf"), z=f.files&&f.files[0]; if(!z) return; chgCmpShrink_(z).then(function(u){ nw[d]=u; o.querySelector('[data-pv="'+d+'"]').innerHTML='<img src="'+u+'" alt="기준 사진">'; }, function(){ alert("사진을 읽지 못했습니다. JPG 또는 PNG로 넣어 주세요."); }); }; });
+  document.getElementById("sim-hide").onclick=function(){ if(!confirm(a+" 와 "+b+" 를 유사품 목록에서 뺄까요?\n두 제품은 출하 때 더 이상 확인하지 않습니다.")) return; simClose_(); simPut_(id, Object.assign({}, e, { x:1 }), "목록에서 뺐습니다"); };
+  document.getElementById("sim-sv").onclick=function(){ var bt=this, q={}; o.querySelectorAll("[data-pt]").forEach(function(t){ var v=t.value.trim(); if(v) q[t.getAttribute("data-pt")]=v; }); var one=Object.keys(q).length===1; if(one && !confirm("한쪽만 적었습니다. 양쪽을 모두 적어야 현장에서 고르기 쉽습니다.\n이대로 저장할까요?")) return;
+    bt.disabled=true; bt.textContent="저장 중…"; var ks=Object.keys(nw); ks.reduce(function(p,d){ return p.then(function(){ return pfImgUpload_(nw[d],"유사품_"+d,"custnote").then(function(f){ var t={ ph:f.id, ts:Date.now(), by:"" }; __sim.mine["r|"+d]=t; __sim.ev["r|"+d]=t; delete nw[d]; }); }); }, Promise.resolve())
+      .then(function(){ simClose_(); simPut_(id, { pt:q }, "구분 방법을 저장했습니다"); }, function(er){ bt.disabled=false; bt.textContent="저장"; alert("사진을 올리지 못했습니다. 인터넷을 확인하고 다시 저장해 주세요.\n"+(er&&er.message||"")); }); }; }
+function simImport_(file){ var fr=new FileReader(); fr.onload=function(){ var L=null; try{ L=JSON.parse(String(fr.result).replace(/^\ufeff/,"")); }catch(_){} if(!L || L.kind!=="simList" || !Array.isArray(L.p) || !L.p.length){ alert("유사품목록.json 파일이 아닙니다."); return; }
+    if(__sim.L && String(L.at)<String(__sim.L.at) && !confirm("지금 목록("+__sim.L.at+")보다 오래된 파일("+L.at+")입니다. 그래도 바꿀까요?")) return;
+    if(!confirm("유사품 목록을 바꿉니다.\n검출일 "+L.at+" · 우려 쌍 "+L.p.length+"개\n\n등록해 둔 구분 방법·사진·확인 기록은 그대로 남습니다.")) return; simSet_(L); qShareSave_("simList", L, "sim-st"); simDraw_(true); }; fr.readAsText(file,"utf-8"); }
+/* ---- 화면 ---- */
+function simDraw_(keepSt){ var p=document.getElementById("qpanel-sim"); if(p && p.firstChild) renderSimPanel(keepSt); }
+function simShipL_(){ var c=simIdx_(), a=simDay_(-60), b=simDay_(14), q=simN_(__sim.q), o=[]; Object.keys(c.open).forEach(function(d){ if(q && d.indexOf(q)<0 && !c.open[d].some(function(r){ return simN_(r.orderNo).indexOf(q)>=0 || simN_(r.partNo).indexOf(q)>=0; })) return; var S=simFor_(d); if(!S.length) return;
+    c.open[d].forEach(function(r){ var u=String(r.dueDate||"").slice(0,10); if(!q && __sim.f!=="all" && !(u>=a && u<=b)) return; if(q && d.indexOf(q)<0 && simN_(r.orderNo).indexOf(q)<0 && simN_(r.partNo).indexOf(q)<0) return; var lv=S.filter(function(x){ return simLive_(x.d); }); if(!q && __sim.f==="both" && !lv.length) return; o.push({ r:r, d:d, S:S, st:simSt_(r), u:u, lv:lv }); }); });
+  return o.sort(function(x,y){ return x.u.localeCompare(y.u) || String(x.r.orderNo).localeCompare(String(y.r.orderNo)); }); }
+function renderSimPanel(keepSt){ var p=document.getElementById("qpanel-sim"); if(!p) return; var E=simE_, old=keepSt&&document.getElementById("sim-st"), stx=old?old.innerHTML:"";
+  if(!__sim.ok && !__sim.at && !__sim.loading) simLoad_(function(){ renderSimPanel(); });
+  var chip=function(g){ var x=SIM_G[g]||SIM_G["?"]; return '<span class="sim-g" style="color:'+x[1]+';background:'+x[2]+';">'+x[0]+'</span>'; }, L=__sim.L, body="";
+  if(!L) body='<div class="sim-n">'+(__sim.loading?'불러오는 중…':'아직 유사품 목록이 없습니다. <b>[목록 불러오기]</b>에서 <b>유사품목록.json</b>을 선택하세요.')+'</div>';
+  else if(__sim.tab==="ship"){ var S=simShipL_(), n=[0,0,0]; S.forEach(function(x){ n[x.st.k]++; });
+    body='<div class="sim-f"><button type="button" class="sim-b'+(__sim.f==="due"?" on":"")+'" data-sf="due">2주 안 납기</button><button type="button" class="sim-b'+(__sim.f==="both"?" on":"")+'" data-sf="both">2주 안 · 유사품도 같이 진행</button><button type="button" class="sim-b'+(__sim.f==="all"?" on":"")+'" data-sf="all">납품 전 전체</button><span class="sim-s">확인 전 '+n[0]+' · 라벨 대조 중 '+n[1]+' · <b style="color:#1E7A46;">출하 가능 '+n[2]+'</b></span></div>'
+      +'<div class="sim-n"><b>초록색 "출하 가능"만 상차하세요.</b> 순서: 제품 확인 → 고객 라벨 부착 → 라벨 대조</div>'
+      +(S.length?S.slice(0,__sim.n).map(function(x){ var r=x.r, k=E(r.orderNo)+"|"+E(x.d); return '<div class="sim-r"><div class="sim-i"><b>'+E(r.orderNo)+'</b> <b>'+((typeof dwgLink==="function")?dwgLink(x.d):E(x.d))+'</b><div class="sim-s">'+E(r.partName||"")+' · '+E(r.qty)+'개 · 납기 '+E(x.u||"-")+'</div><div class="sim-s">유사품 '+x.S.slice(0,3).map(function(y){ return chip(y.g)+" "+E(y.d); }).join(" ")+(x.S.length>3?(" 외 "+(x.S.length-3)):"")+(x.lv.length?' <b style="color:#B42318;">같이 진행 중</b>':'')+'</div></div><div class="sim-a"><span class="sim-t" style="color:'+x.st.c+';background:'+x.st.bg+';">'+x.st.t+'</span><button type="button" class="sim-b" data-sc="'+k+'">제품 확인</button><button type="button" class="sim-b" data-sl="'+k+'">라벨 대조</button>'+(x.st.ck?'<button type="button" class="sim-b" data-su="'+k+'" title="마지막 기록 취소">↶</button>':'')+'</div></div>'; }).join(""):'<div class="sim-n">'+(simIdx_().n?'해당하는 주문이 없습니다.':'주문 자료를 불러오는 중입니다…')+'</div>')+(S.length>__sim.n?'<button type="button" class="sim-b" data-sm="1">더 보기 ('+(S.length-__sim.n)+'건)</button>':''); }
+  else { var q=simN_(__sim.q), c=simIdx_(), M=L.p.filter(function(x){ var a=simN_(x[0]), b=simN_(x[1]), e=__sim.ev[simPk_(a,b)]||{}; if(q) return (a+"|"+b+"|"+simN_(c.nm[a])).indexOf(q)>=0; if(__sim.mf==="hide") return !!e.x; if(e.x) return false; if(__sim.mf==="live") return simLive_(a)&&simLive_(b); if(__sim.mf==="nopt") return !e.pt; return true; });
+    body='<div class="sim-f">'+[["live","지금 같이 진행 중"],["nopt","구분 방법 없음"],["all","전체"],["hide","목록에서 뺀 것"]].map(function(x){ return '<button type="button" class="sim-b'+(__sim.mf===x[0]?" on":"")+'" data-mf="'+x[0]+'">'+x[1]+'</button>'; }).join("")+'<span class="sim-s">'+M.length+'쌍</span></div>'
+      +M.slice(0,__sim.n).map(function(x){ var a=simN_(x[0]), b=simN_(x[1]), e=__sim.ev[simPk_(a,b)]||{}, pt=e.pt||{}, side=function(d,t){ return '<div><b>'+((typeof dwgLink==="function")?dwgLink(d):E(d))+'</b> '+(simPic_(d)?'📷':'')+'<div class="sim-s">'+E(c.nm[d]||"")+'</div>'+(pt[d]?'<div style="font-size:12.5px;font-weight:700;color:#1E7A46;">'+E(pt[d])+'</div>':'<div class="sim-s">'+(t?'이쪽만: '+E(t):'치수 차이 못 찾음')+'</div>')+'</div>'; };
+        return '<div class="sim-r"><div class="sim-i">'+chip(x[2])+(x[5]?' <span class="sim-s">글자 인식 도면 · 치수는 참고만</span>':'')+'<div class="sim-2" style="margin-top:4px;">'+side(a,x[3])+side(b,x[4])+'</div></div><div class="sim-a">'+(e.x?'<button type="button" class="sim-b" data-sr="'+E(a)+"~"+E(b)+'">다시 넣기</button>':'<button type="button" class="sim-b" data-se="'+E(a)+"~"+E(b)+'">'+(e.pt?"고치기":"구분 방법 등록")+'</button>')+'</div></div>'; }).join("")+(M.length>__sim.n?'<button type="button" class="sim-b" data-sm="1">더 보기 ('+(M.length-__sim.n)+'쌍)</button>':''); }
+  p.innerHTML='<style>#qpanel-sim .sim-f,.sim-w .sim-f{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0;}.sim-b{border:1px solid #C9D3E0;background:#fff;color:#1F2A44;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;cursor:pointer;min-height:38px;box-sizing:border-box;}.sim-b.on{background:#344054;color:#fff;border-color:#344054;}.sim-b:focus-visible{outline:2px solid #0B5CAB;outline-offset:2px;}#qpanel-sim input,.sim-w input,.sim-w textarea{border:1px solid #C9D3E0;border-radius:8px;padding:8px 10px;font-size:14px;box-sizing:border-box;max-width:100%;}.sim-n{background:#F2F5FA;color:#344054;border-radius:9px;padding:9px 12px;font-size:13px;line-height:1.55;margin:8px 0;}.sim-r{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border:1px solid #D6DEE8;border-radius:10px;background:#fff;padding:9px 12px;margin-bottom:7px;}.sim-i{flex:1 1 300px;min-width:0;font-size:14px;overflow-wrap:anywhere;}.sim-a{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}.sim-s{font-size:12px;color:#667085;line-height:1.5;}.sim-g{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11.5px;font-weight:700;}.sim-t{border-radius:8px;padding:8px 12px;font-weight:800;font-size:13px;}.sim-2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;}.sim-2 textarea{width:100%;margin:5px 0;}.sim-2 img{max-width:100%;max-height:220px;display:block;margin:4px 0;border-radius:8px;}.sim-w{background:#fff;color:#1F2A44;width:100%;border-radius:14px;padding:14px 16px;box-shadow:0 12px 50px rgba(0,0,0,.4);box-sizing:border-box;}.sim-h{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;}.sim-h b{font-size:17px;display:block;}.sim-h small{font-size:12.5px;color:#667085;}.sim-c{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:10px 0;}.sim-c button{border:2px solid #C9D3E0;border-radius:12px;background:#fff;color:#1F2A44;padding:12px;cursor:pointer;display:flex;flex-direction:column;gap:8px;align-items:center;font-size:13px;overflow-wrap:anywhere;min-width:0;}.sim-c button>b{font-size:19px;}.sim-c img{max-width:100%;max-height:230px;border-radius:8px;}.sim-c .pt{font-size:16px;font-weight:800;}.sim-bad{background:#D92D20;color:#fff;border-radius:10px;padding:14px;text-align:center;font-size:14px;line-height:1.6;margin:8px 0;}.sim-bad b{display:block;font-size:19px;margin-bottom:4px;}</style>'
+    +'<div class="sim-f" style="justify-content:space-between;"><div style="font-size:16px;font-weight:800;">🔀 유사품 확인</div><div class="sim-f" style="margin:0;"><button type="button" class="sim-b" data-sg="1">새로고침</button><label class="sim-b">목록 불러오기<input id="sim-file" type="file" accept=".json" style="display:none;"></label></div></div>'
+    +'<div class="sim-s" id="sim-st">'+(stx||(L?('도면 자동 비교 '+E(L.at)+' · 우려 쌍 '+L.p.length+'개 · 비교 못 한 도번 '+E(L.nodwg||0)+'개'):''))+'</div>'+(__sim.at&&!__sim.ok?'<div class="sim-n" style="background:#FEE4E2;color:#912018;">⚠ 확인 기록을 서버에서 읽지 못했습니다. 아래 상태가 실제와 다를 수 있으니 [새로고침]을 눌러 주세요.</div>':'')
+    +'<div class="sim-f"><button type="button" class="sim-b'+(__sim.tab==="ship"?" on":"")+'" data-st="ship">출하 확인</button><button type="button" class="sim-b'+(__sim.tab==="list"?" on":"")+'" data-st="list">유사품 목록</button><input id="sim-find" value="'+E(__sim.q)+'" placeholder="ORDER NO. · 도번 · 품번" style="flex:1 1 180px;"></div>'+body;
+  if(L && !simIdx_().n){ clearTimeout(__sim.tw); __sim.tw=setTimeout(function(){ simDraw_(true); }, 2000); }   // 주문이 늦게 오면 다시 그림
+  var f=document.getElementById("sim-find"); f.oninput=function(){ __sim.q=f.value; clearTimeout(__sim.tm); __sim.tm=setTimeout(function(){ __sim.n=60; renderSimPanel(); var g=document.getElementById("sim-find"); g.focus(); g.setSelectionRange(g.value.length,g.value.length); },300); };
+  document.getElementById("sim-file").onchange=function(){ if(this.files[0]) simImport_(this.files[0]); this.value=""; };
+  p.onclick=function(e){ var b=e.target.closest("button"); if(!b) return; var g=function(k){ return b.getAttribute(k); }, s2=function(v){ return v.split("|"); }, v;
+    if(v=g("data-st")){ __sim.tab=v; __sim.n=60; renderSimPanel(); } else if(v=g("data-sf")){ __sim.f=v; renderSimPanel(); } else if(v=g("data-mf")){ __sim.mf=v; __sim.n=60; renderSimPanel(); } else if(g("data-sm")){ __sim.n+=100; renderSimPanel(); }
+    else if(g("data-sg")){ b.textContent="읽는 중…"; simLoad_(function(){ renderSimPanel(); }, true); } else if(v=g("data-sc")) simCheck_.apply(null,s2(v)); else if(v=g("data-sl")) simLabel_.apply(null,s2(v));
+    else if(v=g("data-se")) simEdit_.apply(null,v.split("~")); else if(v=g("data-sr")){ var z=v.split("~"), id=simPk_(z[0],z[1]), o=Object.assign({},__sim.ev[id]); delete o.x; simPut_(id,o,"목록에 다시 넣었습니다"); }
+    else if(v=g("data-su")){ var a=s2(v), H=simEv_("l",a[0],a[1]), t="라벨 대조"; if(!H.length){ H=simEv_("c",a[0],a[1]); t="제품 확인"; } var h=H[H.length-1]; if(h && confirm(a[0]+" 마지막 "+t+" "+h.q+"개 기록을 취소할까요?")){ var i=h.id; delete h.id; h.x=1; simPut_(i,h,"취소했습니다"); } } }; }
+// 검사일보에서 도번을 넣을 때: 같이 진행 중인 유사품이 있으면 안내
+function simWarn_(draw){ var d=simN_(draw); return __sim.L?simFor_(d).filter(function(x){ return simLive_(x.d); }):[]; }
+function simWarnHtml_(draw){ var L=simWarn_(draw), d=simN_(draw); if(!L.length) return ""; return '<div style="padding:11px 16px;background:#FEF0C7;border-bottom:1px solid #FEC84B;color:#7A2E0E;font-size:13px;line-height:1.6;"><b style="font-size:15px;">🔀 비슷한 제품이 같이 진행 중입니다</b>'+L.slice(0,4).map(function(x){ return '<div>· <b>'+simE_(x.d)+'</b>'+(x.g==="동일"?' — 도면이 거의 같음, 각인으로 확인':(x.po?(' — '+simE_(x.po)+(x.pm?(' / 이 제품: '+simE_(x.pm)):'')):(x.o?(' — 그쪽에만 있는 치수: '+simE_(x.o)):'')))+'</div>'; }).join("")+(insType==="shipping"?'<div style="margin-top:3px;">출하 전에 품질관리 › 유사품 확인에서 제품과 라벨을 대조하세요.</div>':'')+'</div>'; }
+(window.__afterEnter=window.__afterEnter||[]).push(function(){ setTimeout(function(){ simLoad_(function(){ simDraw_(); }); }, 9000); });
 
 // ── 신고서 엑셀 (단계 이력 포함)
 // ===== [추가] 📄 PCN 불러오기 — PCN 승인 신청서(pptx)의 '변경 개요' 표(No·공장·변경 내용·5M+1E·등급·적용 예정일)를 한 줄씩 변경점으로 등록 =====
@@ -28404,7 +28548,7 @@ document.querySelectorAll('[data-qtab]').forEach(btn=>{
   });
 });
 (function(){
-  var qtoolTabs=["ctq","ppk","ncr","edu","chg"];
+  var qtoolTabs=["ctq","ppk","ncr","edu","chg","sim"];
   var qbtn=document.getElementById("qtool-btn");
   var qmenu=document.getElementById("qtool-menu");
   if(qbtn && qmenu){
@@ -35031,6 +35175,7 @@ function insInit(){
   bind("insrep-cloudSaveBtn","click",insCloudSave);
   bind("insrep-sheetLoadBtn","click",function(){ insLoadFromSheetToView_(false); });
   bind("insrep-sheetAllBtn","click",function(){ insLoadFromSheetToView_(true); });
+  bind("insrep-rcBtn","click",function(){ insRcOpen_(); });
   bind("insrep-saveFolderBtn","click",insPickSaveFolder);
   bind("insrep-cloudLoadBtn","click",insCloudLoad);
   bind("insrep-inspector","input",function(){ var __v=this.value; var __m=insMetaByType[insType]; if(__m){ __m.inspector=__v; __m.inspByDate=__m.inspByDate||{}; var __cur=(insDayFilter&&insDayFilter!=="all")?insDayFilter:(__m.date||(typeof insToday_==="function"?insToday_():"")); if(__cur){ if(__v.trim()) __m.inspByDate[__cur]=__v; else delete __m.inspByDate[__cur]; (insState[insType]&&insState[insType].rows||[]).forEach(function(r){ if(String(r.insDate||"")===__cur) r.inspector=__v; }); } } try{ if(__v.trim()) localStorage.setItem("insLastInspector", __v.trim()); }catch(e){} insSaveLocal(); });
@@ -37465,6 +37610,7 @@ function insSheetAutoLoad_(type){
     try{ insSavedSigSet_(type); }catch(_){}
     try{ if(typeof insApplyPend_==="function") insApplyPend_(type); }catch(_){}   // [추가] 검수LIST에서 넣고 아직 저장 안 한 행 유지 (저장 표시 뒤에 붙여 '저장 안 됨'으로 남김)
     if(type===insType){ if(typeof insRender==="function") insRender(); if(badge){ badge.textContent="출처: 시트 ("+res.filtered.length+"행 · 30일+미처리)"; badge.style.background="#1E7A46"; } }
+    try{ insRcBar_(); insRcCheck_(type, res.all); }catch(_){}   // 시트에서 빠진 기록 확인
     });
   });
 }
@@ -37605,7 +37751,7 @@ function insNcHistoryPopup_(draw, sn){
   // 출하검사 게이트: 서버조회는 S/N이 있을 때만(도번만 입력한 단계에선 생략) → 서버 호출 절반
   if(insType==="shipping" && !sn){
     var __hd=insNcHistoryFor_(d);
-    if(__hd.length || (typeof chgActiveFor_==="function" && chgActiveFor_(d).length)){ insNcRenderPopup_(d, __hd, []); } else { try{ insSetStatus("도번 확인 — S/N 입력 시 출하검사 판정"); }catch(e){} }
+    if(__hd.length || ((typeof chgActiveFor_==="function" && chgActiveFor_(d).length) || simWarn_(d).length)){ insNcRenderPopup_(d, __hd, []); } else { try{ insSetStatus("도번 확인 — S/N 입력 시 출하검사 판정"); }catch(e){} }
     return;
   }
   // 같은 도번+S/N 연속 트리거 방지(1.5초)
@@ -37613,16 +37759,17 @@ function insNcHistoryPopup_(draw, sn){
   var now=Date.now(); if(__insNcLast.draw===__k && (now-__insNcLast.t)<1500) return; __insNcLast={draw:__k,t:now};
   var hits=insNcHistoryFor_(d);
    // [수정] 출하검사: 앞 공정 미검사 팝업 끔(요청) — 고객부적합·변경점 이력이 있을 때만 팝업. 측정실 BOLT/LED 팝업은 그대로
-   if(insType==="shipping"){ if(hits.length || (typeof chgActiveFor_==="function" && chgActiveFor_(d).length)) insNcRenderPopup_(d, hits, []); else { try{ insSetStatus("✔ "+d+" — 고객부적합 이력 없음"); }catch(e){} } return; }
+   if(insType==="shipping"){ if(hits.length || ((typeof chgActiveFor_==="function" && chgActiveFor_(d).length) || simWarn_(d).length)) insNcRenderPopup_(d, hits, []); else { try{ insSetStatus("✔ "+d+" — 고객부적합 이력 없음"); }catch(e){} } return; }
   if(insType==="measureS"||insType==="measureL"){ try{ var __nf=insFnNeed_(d); if(__nf && __nf.length) insSetStatus("\u26A0 "+d+" — 기능검사 대상: "+__nf.map(function(k){ return INS_FN_LBL[k]; }).join(", ")+" (체크하세요)", "#B45309"); }catch(_){} }
   if((insType==="measureS"||insType==="measureL") && sn){ insShipGateDebounced_(d, sn, function(g){ insNcRenderPopup_(d, hits, (g&&g.missing)||[], (g&&g.missingDetail)||[]); }, ["bolt","led"]); return; }
-  if(!hits.length && !(typeof chgActiveFor_==="function" && chgActiveFor_(d).length)){ try{ insSetStatus("✔ "+d+" — 고객부적합 이력 없음"); }catch(e){} return; }
+  if(!hits.length && !((typeof chgActiveFor_==="function" && chgActiveFor_(d).length) || simWarn_(d).length)){ try{ insSetStatus("✔ "+d+" — 고객부적합 이력 없음"); }catch(e){} return; }
   insNcRenderPopup_(d, hits, []);
 }
 function insNcRenderPopup_(d, hits, missing, missingDetail){
   hits=hits||[]; missing=missing||[]; missingDetail=missingDetail||[];
   var chgHits=(typeof chgActiveFor_==="function")?chgActiveFor_(d):[];   // 진행중 변경점(초도품·집중검사 안내)
-  if(!hits.length && !missing.length && !chgHits.length){ try{ insSetStatus("✔ "+d+" — 이력/미검사 없음"); }catch(e){} return; }
+  var simHtml=(typeof simWarnHtml_==="function")?simWarnHtml_(d):"";
+  if(!hits.length && !missing.length && !chgHits.length && !simHtml){ try{ insSetStatus("✔ "+d+" — 이력/미검사 없음"); }catch(e){} return; }
   var esc=(typeof insEsc==="function")?insEsc:function(x){return String(x==null?"":x);};
   var openCnt=hits.filter(function(r){ return !String(r.doneDate||"").trim(); }).length;
   // 미검사 항목 표시 — S/N 상세가 있으면 "항목(미완료 S/N: ...)" 형태로
@@ -37648,14 +37795,14 @@ function insNcRenderPopup_(d, hits, missing, missingDetail){
       +['발생일','부적합 내용'].map(function(h){ return '<th style="border:1px solid #E7C9C9;background:#FDECEC;color:#8A1F1F;padding:6px;white-space:nowrap;">'+h+'</th>'; }).join("")
       +'</tr></thead><tbody>'+trs+'</tbody></table></div>';
   }
-  var headTitle=(missing.length?'⛔ ':'⚠ ')+esc(d)+(hits.length?(' — 고객부적합 '+hits.length+'건'+(openCnt?(' (미완 '+openCnt+')'):'')):(missing.length?' — 출하 전 확인':''))+(chgHits.length?(' · 🔄 변경점 '+chgHits.length+'건'):'');
+  var headTitle=(missing.length?'⛔ ':'⚠ ')+esc(d)+(hits.length?(' — 고객부적합 '+hits.length+'건'+(openCnt?(' (미완 '+openCnt+')'):'')):(missing.length?' — 출하 전 확인':''))+(chgHits.length?(' · 🔄 변경점 '+chgHits.length+'건'):'')+(simHtml?' · 🔀 유사품 주의':'');
   var ov=document.getElementById("insnch-ov");
   if(!ov){ ov=document.createElement("div"); ov.id="insnch-ov"; ov.style.cssText="position:fixed;inset:0;z-index:2147483200;background:rgba(15,23,42,0.5);display:flex;align-items:flex-start;justify-content:center;padding:40px 14px;"; ov.addEventListener("click",function(e){ if(e.target===ov) ov.style.display="none"; }); document.body.appendChild(ov); }
   ov.innerHTML='<div style="background:#fff;width:100%;max-width:760px;max-height:80vh;border-radius:16px;display:flex;flex-direction:column;box-shadow:0 12px 50px rgba(0,0,0,0.4);overflow:hidden;">'
     +'<div style="padding:13px 16px;border-bottom:1px solid #E6EBF2;display:flex;justify-content:space-between;align-items:center;background:#FDF3F3;">'
     +  '<b style="font-size:15px;color:#8A1F1F;">'+headTitle+'</b>'
     +  '<button type="button" id="insnch-x" style="border:none;background:#fff;border:1px solid #E7C9C9;border-radius:9px;width:34px;height:34px;font-size:16px;cursor:pointer;">✕</button>'
-    +'</div>'+gateBanner+((typeof chgInsNoticeHtml_==="function")?chgInsNoticeHtml_(chgHits):"")+ncSection+'</div>';
+    +'</div>'+gateBanner+simHtml+((typeof chgInsNoticeHtml_==="function")?chgInsNoticeHtml_(chgHits):"")+ncSection+'</div>';
   ov.style.display="flex";
   document.getElementById("insnch-x").addEventListener("click",function(){ ov.style.display="none"; });
 }
@@ -38971,7 +39118,7 @@ function insSheetUpsertRows_(type, list){
   try{ var url=(typeof docmasterApiUrl==="function")?docmasterApiUrl():""; var tab=INS_SHEET_TAB[type]; var cols=insTypeColumns_(type); if(!url||!tab||!cols.length||!list.length) return;
     var header=cols.map(function(c){ return c.label; }).concat(["작성자","수정시각","_id"]), now=new Date().toLocaleString("ko-KR");
     var rows=list.map(function(r){ var id=r._id||insRowId_(); r._id=id; var line=cols.map(function(c){ var v=r[c.key]; if(v===true) return "\u25A0"; if(v===false||v==null) return ""; if((c.kind==="text"||c.kind==="draw"||c.kind==="checks"||c.kind==="seg") && v!==""){ return "'"+v; } return v; }); line.push(r.__who||""); line.push(now); line.push(id); return line; });
-    fetch(url,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({ action:"upsertRows", fileId:INS_SHEET_FILE, sheetName:tab, header:header, rows:rows, deleteIds:[], createIfMissing:true })}).catch(function(){});
+    return fetch(url,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({ action:"upsertRows", fileId:INS_SHEET_FILE, sheetName:tab, header:header, rows:rows, deleteIds:[], createIfMissing:true })}).catch(function(){});
   }catch(_){}
 }
 /* [추가] 동시 수정 보호 — 두 사람이 같은 일보를 열어 두고 저장해도 서로 덮어쓰지 않게
@@ -39019,6 +39166,74 @@ function insActWatch_(){
   if(push.length){ try{ insSheetUpsertRows_(t, push); }catch(_){}
     insSetStatus("\u2705 조치완료일 "+push.length+"행 바로 공유됨 · 다른 칸은 \u2601 공유저장"); }
 }
+/* ==================== 🧯 빠진 기록 되살리기 (2026-12-30) ====================
+   출하검사 시트의 뒷부분 766줄이 통째로 빠진 일이 있어 추가. 공유본(또는 복구 파일)에는 있는데 시트에 없는 줄만 찾아 시트에 다시 넣음
+   · 이미 있는 줄은 고치지 않음 · 삭제 목록에 있는 줄은 되살리지 않음 · 넣은 뒤 시트를 다시 읽어 확인 */
+var __rc={ t:"", file:null, busy:false, at:{} };
+// 공유본 읽기 — 실패와 '비어 있음'을 구분 (실패인데 빈 것으로 보고 저장하면 화면에 없는 기록이 지워짐)
+function insBlobRead_(t, n){
+  var url=docmasterApiUrl();
+  return fetch(url+"?mode=insrepMaster&key="+encodeURIComponent(t)+"&nocache=1&_v="+Date.now(),{cache:"no-store"}).then(function(r){ return r.json(); }).then(function(res){
+    if(!res || !res.success) throw new Error("read"); if(!res.json) return { res:res, o:{ rows:[] } };
+    var o=JSON.parse(res.json); if(!o || !Array.isArray(o.rows)) throw new Error("read"); return { res:res, o:o };
+  }).catch(function(e){ if((n||0)>=2) throw e; return new Promise(function(ok){ setTimeout(ok, 1500); }).then(function(){ return insBlobRead_(t, (n||0)+1); }); });
+}
+function insRcSheet_(t){ return new Promise(function(ok, no){ insReadTypeFromSheet_(t, function(r){ r?ok(r.all):no(new Error("sheet")); }); }); }
+function insRcUse_(r){ return !!(r && r._id && String(r.draw||"").trim() && String(r.insDate||"").trim()); }
+function insRcFind_(t){
+  return Promise.all([insRcSheet_(t), insBlobRead_(t)]).then(function(a){
+    var sh={}, bl={}, del={}, o=a[1].o, need={}, skip=0; a[0].forEach(function(r){ if(!r.__genId) sh[r._id]=1; }); o.rows.forEach(function(r){ if(r&&r._id) bl[r._id]=1; });
+    (o.deleted||[]).forEach(function(i){ del[i]=1; }); Object.keys(insDeletedIds).forEach(function(i){ del[i]=1; });
+    var add=function(r){ if(!insRcUse_(r)) return; if(del[r._id]){ skip++; return; } if(!sh[r._id] && !need[r._id]) need[r._id]=r; };
+    o.rows.forEach(add); var F=(__rc.file && __rc.file.t===t)?__rc.file.rows:[]; F.forEach(add);
+    var L=Object.keys(need).map(function(i){ return need[i]; }).sort(function(x,y){ return String(x.insDate).localeCompare(String(y.insDate)); });
+    return { sheet:a[0].length, list:L, skip:skip, blob:F.filter(function(r){ return insRcUse_(r) && !bl[r._id] && !del[r._id]; }) }; });
+}
+function insRcCheck_(t, all){   // 검사일보를 열 때: 공유본에 있는 줄이 시트에 5줄 넘게 없으면 알림
+  if(INS_DAILY_TYPES.indexOf(t)<0 || Date.now()-(__rc.at[t]||0)<600000) return; __rc.at[t]=Date.now();
+  insBlobRead_(t).then(function(b){ var sh={}, del={}; all.forEach(function(r){ sh[r._id]=1; }); (b.o.deleted||[]).forEach(function(i){ del[i]=1; });
+    var n=b.o.rows.filter(function(r){ return insRcUse_(r) && !sh[r._id] && !del[r._id] && !insDeletedIds[r._id]; }).length; __rc.n=__rc.n||{}; __rc.n[t]=n; insRcBar_(); }).catch(function(){ __rc.at[t]=0; });
+}
+function insRcBar_(){ var h=document.getElementById("insrep-content"); if(!h) return; var b=document.getElementById("insrc-bar"), n=(__rc.n||{})[insType]||0;
+  if(n<=5){ if(b) b.remove(); return; } if(!b){ b=document.createElement("div"); b.id="insrc-bar"; h.parentNode.insertBefore(b, h); }
+  b.innerHTML='<div style="display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;background:#FEF3F2;border:1px solid #F97066;border-radius:10px;padding:10px 14px;margin:0 0 10px;color:#912018;font-weight:700;">⛔ '+insEsc(insTypeLabel(insType))+' 기록 '+n+'줄이 구글시트에서 빠져 있습니다. <button type="button" id="insrc-go" style="background:#B42318;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer;">🧯 되살리기</button></div>';
+  b.querySelector("#insrc-go").onclick=insRcOpen_; }
+function insRcOpen_(){
+  if(insType==="processin"){ alert("공정입고는 대상이 아닙니다."); return; } __rc.t=insType; __rc.file=null;
+  var o=document.getElementById("insrc-ov"); if(o) o.remove(); o=document.createElement("div"); o.id="insrc-ov"; o.style.cssText="position:fixed;inset:0;background:rgba(16,24,40,.55);z-index:100050;display:flex;align-items:center;justify-content:center;padding:12px;";
+  o.innerHTML='<div style="background:#fff;border-radius:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto;padding:18px;box-sizing:border-box;color:#1D2939;"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><b style="font-size:18px;">🧯 '+insEsc(insTypeLabel(__rc.t))+' 빠진 기록 되살리기</b><button type="button" id="insrc-x" style="border:none;background:none;font-size:20px;cursor:pointer;">✕</button></div><div id="insrc-b" style="margin:12px 0;line-height:1.6;"></div><div style="display:flex;flex-wrap:wrap;gap:8px;"><button type="button" id="insrc-f" style="background:#fff;border:1px solid #98A2B3;border-radius:8px;padding:10px 14px;font-weight:700;cursor:pointer;">📂 복구 파일 선택</button><button type="button" id="insrc-r" disabled style="background:#B42318;color:#fff;border:none;border-radius:8px;padding:10px 16px;font-weight:700;cursor:pointer;">되살리기</button></div><input type="file" id="insrc-i" accept=".json" style="display:none;"></div>';
+  document.body.appendChild(o); var q=function(i){ return o.querySelector("#insrc-"+i); };
+  q("x").onclick=function(){ if(!__rc.busy) o.remove(); }; q("f").onclick=function(){ if(!__rc.busy) q("i").click(); }; q("r").onclick=insRcRun_;
+  q("i").onchange=function(){ var f=this.files[0]; this.value=""; if(!f) return; var rd=new FileReader(); rd.onload=function(){ insRcFile_(String(rd.result||"")); }; rd.readAsText(f, "utf-8"); };
+  insRcShow_(); }
+function insRcFile_(s){ var j=null; try{ j=JSON.parse(s.replace(/^\uFEFF/,"")); }catch(_){}
+  if(!j || j.kind!=="qmsInsRecover" || !Array.isArray(j.rows)){ alert("복구 파일이 아닙니다."); return; }
+  if(j.t!==__rc.t){ alert("이 파일은 ["+insTypeLabel(j.t)+"] 복구 파일입니다. 검사 유형을 바꾼 뒤 다시 열어 주세요."); return; } __rc.file=j; insRcShow_(); }
+function insRcMsg_(h){ var b=document.getElementById("insrc-b"); if(b) b.innerHTML=h; }
+function insRcBtn_(on){ var b=document.getElementById("insrc-r"); if(b){ b.disabled=!on; b.style.opacity=on?"1":".45"; } }
+function insRcShow_(){ insRcBtn_(false); insRcMsg_("시트와 공유본을 비교하는 중입니다…"); var t=__rc.t;
+  insRcFind_(t).then(function(f){ if(t!==__rc.t) return; __rc.f=f; var n=f.list.length, d={}; f.list.forEach(function(r){ var k=String(r.insDate).slice(0,10); d[k]=(d[k]||0)+1; });
+    insRcMsg_('지금 시트: <b>'+f.sheet+'줄</b>'+(__rc.file?' · 복구 파일: <b>'+__rc.file.rows.length+'줄</b>':'')+'<br>'+(n?'되살릴 기록: <b style="color:#B42318;font-size:18px;">'+n+'줄</b><div style="display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:8px;max-height:200px;overflow:auto;">'+Object.keys(d).map(function(k){ return '<span style="background:#F2F4F7;border-radius:6px;padding:2px 8px;font-size:13px;">'+insEsc(k)+' <b>'+d[k]+'</b></span>'; }).join("")+'</div>':'✅ 시트에서 빠진 기록이 없습니다.')+(f.blob.length?'<br>공유본에 채울 기록: '+f.blob.length+'줄':'')+(f.skip?'<br><span style="color:#667085;">삭제한 기록 '+f.skip+'줄은 되살리지 않습니다.</span>':'')+'<br><span style="color:#667085;">이미 있는 줄은 고치지 않습니다.</span>');
+    insRcBtn_(n>0||f.blob.length>0); }).catch(function(){ insRcMsg_("⚠ 서버를 읽지 못했습니다. 잠시 후 다시 열어 주세요."); }); }
+function insRcRun_(){ if(__rc.busy || !__rc.f) return; var t=__rc.t, wait=function(ms){ return new Promise(function(k){ setTimeout(k, ms); }); };
+  __rc.busy=true; insRcBtn_(false); insRcMsg_("되살리는 중입니다. 창을 닫지 마세요…");
+  insRcFind_(t).then(function(f){   // 누르는 순간 다시 비교
+    var n=f.list.length, ids={}; f.list.forEach(function(r){ ids[r._id]=1; });
+    var rows=f.list.map(function(r){ var x=Object.assign({}, r); if(!x.__who) x.__who=x.inspector||""; return x; });
+    var left=function(k){ return wait(k?5000:2500).then(function(){ return insRcSheet_(t); }).then(function(a){ var h={}; a.forEach(function(r){ h[r._id]=1; }); return Object.keys(ids).filter(function(i){ return !h[i]; }).length; }, function(){ return n; }).then(function(m){ return (m && k<7)?left(k+1):m; }); };
+    return (n?Promise.resolve(insSheetUpsertRows_(t, rows)).then(function(){ return left(0); }):Promise.resolve(0)).then(function(m){
+      if(m) return { n:n, m:m, b:0 };
+      if(!f.blob.length) return { n:n, m:0, b:0 };
+      return insBlobRead_(t).then(function(b){ var o=b.o, h={}; o.rows.forEach(function(r){ if(r&&r._id) h[r._id]=1; }); var add=f.blob.filter(function(r){ return !h[r._id]; }); if(!add.length) return { n:n, m:0, b:0 };
+        o.rows=o.rows.concat(add); o.savedAt=new Date().toISOString(); if(!o.deleted) o.deleted=[];
+        return fetch(docmasterApiUrl(),{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({mode:"writeInsrepMaster", key:t, json:JSON.stringify(o)})}).then(function(){ return { n:n, m:0, b:add.length }; }); }); });
+  }).then(function(r){ __rc.busy=false;
+    if(r.m){ insRcMsg_('⚠ '+r.n+'줄 중 '+r.m+'줄이 아직 시트에서 확인되지 않습니다. 1분 뒤 이 창을 다시 열어 확인해 주세요.'); return; }
+    __rc.n=__rc.n||{}; __rc.n[t]=0; insRcBar_(); insRcMsg_('✅ <b>'+r.n+'줄을 되살렸습니다.</b> 시트에서 확인했습니다.'+(r.b?'<br>공유본에도 '+r.b+'줄을 채웠습니다.':''));
+    var dirty=((insState[t]&&insState[t].rows)||[]).some(function(x){ if(!x) return false; var b=(__insBase[t]||{})[x._id]; if(!b) return insRcUse_(x); try{ b=JSON.parse(b); }catch(_){ return true; } var c=insRowCore_(x), V=function(v){ return (v==null||v===false)?"":String(v); }; return Object.keys(c).some(function(k){ return k!=="goodCnt" && V(b[k])!==V(c[k]); }); });
+    if(dirty){ var el=document.getElementById("insrc-b"); if(el) el.innerHTML+='<br>저장하지 않은 입력이 있어 화면은 그대로 두었습니다. ☁ 공유저장 후 새로고침하면 보입니다.'; } else insSheetAutoLoad_(t);
+  }).catch(function(){ __rc.busy=false; insRcMsg_("⚠ 되살리지 못했습니다. 인터넷을 확인하고 다시 눌러 주세요."); insRcBtn_(true); }); }
+
 function insCloudSave(){
   __packEditAt=Date.now();
   var url=(typeof docmasterApiUrl==="function")?docmasterApiUrl():""; if(!url){ alert("백엔드 주소가 없습니다."); return; }
@@ -39043,7 +39258,8 @@ function insCloudSave(){
   ncAlertBroadcastType(t);
   var localRows=(insState[t]&&insState[t].rows)?insState[t].rows:[];
   // 클라우드 현재본을 먼저 읽어, 로컬에 없는 내용은 보존(병합) → 다른 날짜 누적이 지워지지 않음
-  fetch(url+"?mode=insrepMaster&key="+encodeURIComponent(t),{cache:"no-store"}).then(function(r){return r.json();}).catch(function(){return null;})
+  // [수정 2026-12-30] 읽기에 실패하면 저장하지 않음 — 전에는 '비어 있음'으로 보고 화면에 있는 줄만으로 덮어써 나머지 기록이 지워졌음
+  insBlobRead_(t).then(function(b){ return b.res; }, function(){ var e=new Error("read"); e.__rd=1; throw e; })
   .then(function(res){
     var cloudRows=[]; try{ if(res && res.json){ var o=JSON.parse(res.json); if(o && Array.isArray(o.rows)) cloudRows=o.rows; if(o && o.deleted && o.deleted.forEach) o.deleted.forEach(function(id){ if(!insDeletedIds[id]) insDeletedIds[id]=Date.now(); }); } }catch(e){}
     // ── 과거 중복 검사: 지금 입력분(localRows)의 도번+S/N이 이미 저장된 클라우드분에 있으면 경고 ──
@@ -39104,7 +39320,7 @@ function insCloudSave(){
         var n=0; __need.forEach(function(r){ var x=m[r._id]; if(!x) return; r.actDate=String(x.actDate).trim(); if(!String(r.act||"").trim() && x.act) r.act=x.act; n++; });
         if(n) try{ console.log("[검사일보] 다른 PC 조치완료일 유지", n+"행"); }catch(_){} }catch(_){} end(); });
     }).then(__go);
-  }).catch(function(){ insSetStatus("["+label+"] 공유 저장 실패 — 네트워크 확인"); });
+  }).catch(function(e){ insSetStatus("["+label+"] 공유 저장 실패 — 네트워크 확인"); if(e && e.__rd) alert("⚠ 저장하지 못했습니다.\n\n서버의 기존 기록을 읽지 못해 저장을 멈췄습니다. 입력한 내용은 이 PC에 남아 있습니다.\n잠시 후 ☁ 공유저장을 다시 눌러 주세요."); });
 }
 /* ===== [추가] 하루 1번 "저장 후 다시 시작" =====
    켜 둔 채 날짜가 바뀐 PC는 옛 화면·옛 코드·옛 데이터로 계속 쓰게 되어 PC마다 결과가 달라짐
@@ -43079,6 +43295,11 @@ function dqSave_(){ if(!__dq) return; var q=__dq, b=document.getElementById("dq-
    수정할 때마다 맨 위에 한 줄(또는 새 REV) 추가 + QMS_BUILD·배지 번호 올림.
    아래 '실제 업로드 기록'은 GitHub 공개 기록(index.html 업로드 날짜)을 읽기만 함 (키 없음 · 30분 캐시) */
 var QMS_REV_LOG = [
+  { rev:"10.25", date:"2026-12-30", items:[
+    ["품질관리","유사품 확인 메뉴 추가: 도면 자동 비교로 찾은 혼입 우려 제품을 출하 전에 확인. 제품 확인 → 고객 라벨 스캔 대조 → 출하 가능 표시, 라벨이 다르거나 확인 수량보다 많으면 차단"],
+    ["검사일보","공유저장 때 서버의 기존 기록을 읽지 못하면 저장을 멈춤 (화면에 없는 기록이 지워지던 문제). 구글시트에서 빠진 기록을 알리고 되살리는 [빠진 기록 되살리기] 추가"],
+    ["검사일보","도번을 넣을 때 비슷한 제품이 같이 진행 중이면 안내창 표시"]
+  ]},
   { rev:"10.25", date:"2026-12-29", items:[
     ["NCR","부적합품 현재 위치: NCR 창에서 부적합 보관대·사내 재작업·외주 수리·재검사 대기·고객사·종결을 누르면 날짜·누른 사람과 함께 이동 이력으로 남음 (품질팀). NCR 대장 위에 위치별 개수와 남아 있는 목록 표시, 한곳에 7일 이상이면 빨간색"],
     ["NCR","부적합 식별표 인쇄 추가 (A4 1장에 2매, QR 없음) · 부적합품 위치 현황 목록 인쇄 · NCR 출력물에 현재 위치·이동 이력 표시"],
