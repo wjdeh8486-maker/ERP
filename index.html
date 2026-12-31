@@ -15717,26 +15717,28 @@ function ncrOnUpload_(file){
 /* ==================== 👥 교육/자격 관리 (인원·교육이력·자격인증·재인증 알림) ==================== */
 var EDU_EQUIP=["3D측정기","비접촉검사기","Leak(헬륨)","외관검사","BOLT검사","조도측정기","청정도측정기","도막두께","범용계측기"];
 var __eduData=null;   // { members:[{name,post,year}], history:[{date,subject,target,hours,score,cert}], certs:[{target,equip,date,period}] }
-function eduDefault_(){ return { members:[], history:[], certs:[] }; }
+function eduDefault_(){ return { members:[], history:[], certs:[], plans:[] }; }
 function eduEsc_(t){ return qmsEsc_(t); }
 function eduSave_(){ try{ if(typeof idbSet==="function") idbSet("eduData", __eduData); }catch(e){} try{ if(typeof qShareSave_==="function") qShareSave_("eduData", __eduData); }catch(e){} try{ window.__unsaved=false; }catch(e){} }
 function eduAddMonths_(dateStr, months){ var d=new Date(dateStr); if(isNaN(d.getTime())) return ""; d.setMonth(d.getMonth()+Math.round(months)); var p=function(n){return String(n).padStart(2,"0");}; return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function eduDaysLeft_(dateStr){ var d=new Date(dateStr); if(isNaN(d.getTime())) return null; return Math.round((d.getTime()-Date.now())/86400000); }
 
-function eduReadTable_(tblId, cols){
-  var out=[]; var tb=document.getElementById(tblId); if(!tb) return out;
+function eduReadTable_(tblId, cols, old){
+  var out=[]; var tb=document.getElementById(tblId); if(!tb) return old||out;
   tb.querySelectorAll("tbody tr").forEach(function(tr){
-    var o={}, has=false;
-    cols.forEach(function(c){ var el=tr.querySelector('[data-k="'+c+'"]'); var v=el?String(el.value||"").trim():""; o[c]=v; if(v) has=true; });
-    if(has) out.push(o);
+    var i=tr.getAttribute("data-i"), o=Object.assign({}, (old&&i!==null&&i!=="")?old[Number(i)]:null);   // 표에 안 보이는 칸(LEVEL 등)은 그대로 유지
+    cols.forEach(function(c){ var el=tr.querySelector('[data-k="'+c+'"]'); o[c]=el?String(el.value||"").trim():""; });
+    if(o.name||o.target||o.subject) out.push(o);
   });
   return out;
 }
 function eduCollect_(){
-  __eduData.members=eduReadTable_("edu-members",["name","post","year"]);
-  __eduData.history=eduReadTable_("edu-history",["date","subject","target","hours","score","cert"]);
-  __eduData.certs=eduReadTable_("edu-certs",["target","equip","date","period"]);
-  eduSave_();
+  __eduData.members=eduReadTable_("edu-members",["name","team","post","year","cs","join","leave"],__eduData.members);
+  __eduData.history=eduReadTable_("edu-history",["date","team","subject","target","hours","score","cert"],__eduData.history);
+  __eduData.certs=eduReadTable_("edu-certs",["target","equip","date","period","level"],__eduData.certs);
+  __eduData.plans=eduReadTable_("edu-plans",["date","team","subject","target","kind","equip","hours","teacher"],__eduData.plans);
+  __eduData.plans.forEach(function(p){ if(!p.id) p.id=eduId_(); });
+  __eduDirty=false; eduSave_();
 }
 function eduInput_(k,v,ph,w){ return '<input data-k="'+k+'" value="'+eduEsc_(v||"")+'" placeholder="'+(ph||"")+'" style="width:'+(w||"100%")+';box-sizing:border-box;padding:5px 6px;border:1px solid #D6DEE8;border-radius:6px;font-size:12.5px;">'; }
 function eduSel_(k,v,opts){ return '<select data-k="'+k+'" style="width:100%;box-sizing:border-box;padding:5px 6px;border:1px solid #D6DEE8;border-radius:6px;font-size:12.5px;">'+opts.map(function(o){ return '<option'+(String(v)===String(o)?" selected":"")+'>'+eduEsc_(o)+'</option>'; }).join("")+'</select>'; }
@@ -15753,13 +15755,16 @@ function eduReadSheet_(ws, headerKeys){
   return {hr:-1, aoa:aoa};
 }
 function eduParseWorkbook_(wb){
-  var res={members:[],history:[],certs:[]};
+  var res={members:[],history:[],certs:[],plans:[]};
   var find=function(keys){ for(var i=0;i<wb.SheetNames.length;i++){ var n=wb.SheetNames[i]; for(var j=0;j<keys.length;j++){ if(n.indexOf(keys[j])>=0) return wb.Sheets[n]; } } return null; };
   var skip=function(v){ v=eduNorm_(v); return !v || v.indexOf("예)")===0 || v.indexOf("성명")>=0 || v.indexOf("빈칸")>=0; };
   var isEx=function(row){ return eduNorm_(row[0]).indexOf("예)")===0; };
   var ms=find(["인원","개인별"]);
-  if(ms){ var d=eduReadSheet_(ms,["이름","배치","연차"]); if(d.hr>=0){ var ci={name:eduColIdx_(d.hdr,["이름"]),post:eduColIdx_(d.hdr,["배치","직무"]),year:eduColIdx_(d.hdr,["연차"])};
-    for(var r=d.hr+1;r<d.aoa.length;r++){ var row=d.aoa[r]; if(!row||isEx(row)) continue; var nm=eduNorm_(row[ci.name]); if(skip(nm)) continue; if(eduNorm_(row[0]).indexOf("전원")>=0) continue; res.members.push({name:nm, post:eduNorm_(row[ci.post]), year:eduNorm_(row[ci.year])}); } } }
+  if(ms){ var d=eduReadSheet_(ms,["이름","배치","연차"]); if(d.hr>=0){ var ci={name:eduColIdx_(d.hdr,["이름"]),post:eduColIdx_(d.hdr,["배치","직무"]),year:eduColIdx_(d.hdr,["연차"]),team:eduColIdx_(d.hdr,["구분"]),cs:eduColIdx_(d.hdr,["경력시작"]),join:eduColIdx_(d.hdr,["입사일"]),leave:eduColIdx_(d.hdr,["퇴사일"]),lv:eduColIdx_(d.hdr,["LEVEL"])}, val=function(row,k){ return ci[k]<0?"":eduNorm_(row[ci[k]]); };
+    for(var r=d.hr+1;r<d.aoa.length;r++){ var row=d.aoa[r]; if(!row||isEx(row)) continue; var nm=eduNorm_(row[ci.name]); if(skip(nm)) continue; if(eduNorm_(row[0]).indexOf("전원")>=0) continue; res.members.push({name:nm, post:eduNorm_(row[ci.post]), year:eduNorm_(row[ci.year]), team:val(row,"team"), cs:val(row,"cs"), join:val(row,"join"), leave:val(row,"leave"), lv:val(row,"lv")}); } } }
+  var pn=wb.SheetNames.filter(function(n){ return n.indexOf("교육계획")>=0 && n.indexOf("개인별")<0; })[0];   // [추가] 연간 교육계획
+  if(pn){ var dp=eduReadSheet_(wb.Sheets[pn],["예정일","과목","대상자"]); if(dp.hr>=0){ var pi={date:["예정일"],team:["구분"],subject:["과목"],target:["대상자"],kind:["종류"],equip:["인증항목"],hours:["시간"],teacher:["강사"]}; Object.keys(pi).forEach(function(k){ pi[k]=eduColIdx_(dp.hdr,pi[k]); });
+    for(var r4=dp.hr+1;r4<dp.aoa.length;r4++){ var row4=dp.aoa[r4], o4={}; if(!row4) continue; Object.keys(pi).forEach(function(k){ o4[k]=pi[k]<0?"":eduNorm_(row4[pi[k]]); }); if(o4.subject && o4.target && eduDn_(o4.date)!==null) res.plans.push(o4); } } }
   var hs=find(["이력","실시"]);
   if(hs){ var dh=eduReadSheet_(hs,["대상자","실시일","과목"]); if(dh.hr>=0){ var hi={date:eduColIdx_(dh.hdr,["실시일","일자"]),subject:eduColIdx_(dh.hdr,["과목"]),target:eduColIdx_(dh.hdr,["대상자"]),hours:eduColIdx_(dh.hdr,["시간"]),score:eduColIdx_(dh.hdr,["평가","점수"]),cert:eduColIdx_(dh.hdr,["자격"])};
     for(var r2=dh.hr+1;r2<dh.aoa.length;r2++){ var row2=dh.aoa[r2]; if(!row2||isEx(row2)) continue; var sub=eduNorm_(row2[hi.subject]); if(skip(row2[hi.date]) && skip(sub)) continue; if(!sub && skip(row2[hi.target])) continue; res.history.push({date:eduNorm_(row2[hi.date]),subject:sub,target:eduNorm_(row2[hi.target]),hours:eduNorm_(row2[hi.hours]),score:eduNorm_(row2[hi.score]),cert:eduNorm_(row2[hi.cert])||"N"}); } } }
@@ -15771,11 +15776,14 @@ function eduParseWorkbook_(wb){
 function eduMerge_(p){
   if(!__eduData) __eduData=eduDefault_();
   var mk={}; __eduData.members.forEach(function(m,i){ mk[eduKey_(m.name)]=i; });
-  (p.members||[]).forEach(function(m){ if(!eduNorm_(m.name)) return; var k=eduKey_(m.name); if(k in mk) __eduData.members[mk[k]]=m; else { mk[k]=__eduData.members.length; __eduData.members.push(m); } });
+  (p.members||[]).forEach(function(m){ if(!eduNorm_(m.name)) return; var k=eduKey_(m.name); if(k in mk){ var om=__eduData.members[mk[k]]; Object.keys(m).forEach(function(f){ if(eduNorm_(m[f])) om[f]=m[f]; }); } else { mk[k]=__eduData.members.length; __eduData.members.push(m); } });
   var hk={}; __eduData.history.forEach(function(h){ hk[eduKey_(h.date)+"|"+eduKey_(h.subject)+"|"+eduKey_(h.target)]=1; });
   (p.history||[]).forEach(function(h){ var k=eduKey_(h.date)+"|"+eduKey_(h.subject)+"|"+eduKey_(h.target); if(!(k in hk)){ hk[k]=1; __eduData.history.push(h); } });
   var ck={}; __eduData.certs.forEach(function(c){ ck[eduKey_(c.target)+"|"+eduKey_(c.equip)]=1; });
   (p.certs||[]).forEach(function(c){ var k=eduKey_(c.target)+"|"+eduKey_(c.equip); if(!(k in ck)){ ck[k]=1; __eduData.certs.push(c); } });
+  if(!Array.isArray(__eduData.plans)) __eduData.plans=[];   // 같은 해·같은 과목·같은 대상은 한 번만 (안 끝난 것은 날짜 등을 새 내용으로)
+  var pk={}, pq=function(x){ return eduTeam_(x)+"|"+String(x.date).slice(0,4)+"|"+eduKey_(x.subject)+"|"+eduKey_(x.target); }; __eduData.plans.forEach(function(x){ pk[pq(x)]=x; });
+  (p.plans||[]).forEach(function(x){ var o=pk[pq(x)]; if(o){ if(!o.done) Object.assign(o, x); } else { x.id=eduId_(); pk[pq(x)]=x; __eduData.plans.push(x); } });
 }
 function eduOnUpload_(file){
   var reader=new FileReader();
@@ -15783,63 +15791,156 @@ function eduOnUpload_(file){
     try{
       var wb=XLSX.read(new Uint8Array(e.target.result),{type:"array"});
       var p=eduParseWorkbook_(wb);
-      eduMerge_(p); eduSave_(); renderEduPanel();
-      alert("업로드 병합 완료 (기존 유지)\n· 인원 "+(p.members||[]).length+"명\n· 이력 "+(p.history||[]).length+"건\n· 자격 "+(p.certs||[]).length+"건");
+      if(!(p.members.length+p.history.length+p.certs.length+p.plans.length)){ alert("이 파일에서 교육 자료를 찾지 못했습니다."); return; }
+      eduMut_(function(){ eduMerge_(p); }, "✅ 교육세트 병합: 인원 "+p.members.length+"명 · 계획 "+p.plans.length+"건 · 이력 "+p.history.length+"건 · 인증 "+p.certs.length+"건 (기존 기록 유지)");
     }catch(err){ alert("교육 세트를 읽지 못했습니다: "+(err&&err.message?err.message:err)); }
   };
   reader.readAsArrayBuffer(file);
 }
+/* ---- [추가 2026-12-31] 인증 현황 · 다음 교육 · 연도 비교 · 입사/퇴사 ----
+   · members: team(품질/현장), cs(공정 경력 시작 연도), join, leave, lv(기존 LEVEL)  · certs: level  · plans: [{id,date,team,subject,target,kind,equip,hours,teacher,done}]
+   · 재인증은 계획에 적지 않아도 인증일+주기로 자동으로 나옴 · 퇴사자는 기록만 남기고 현황·알림·다음 교육에서 뺌
+   · 작업자 이름은 이 파일에 적지 않음(교육세트 엑셀 → 공유 기록) */
+var EDU_POSTS=["수입검사","측정검사","Date관리","출하검사","중간관리","전체관리"], EDU_PROCS=["MCT","밀링","선반","용접","사상·세정"], EDU_YEARS=["신규~1년","1~3년차","3~5년차","5~8년차 이상"];
+// 직무별교육매트릭스(QP-730)의 필수 장비
+var EDU_REQ={ "수입검사":["외관검사","BOLT검사","범용계측기"], "측정검사":["3D측정기","비접촉검사기","Leak(헬륨)","범용계측기"], "Date관리":["조도측정기","청정도측정기","범용계측기"], "출하검사":["외관검사","도막두께","범용계측기"], "중간관리":["범용계측기"], "전체관리":["범용계측기"] };
+var __eduDirty=false, __eduYear=0, __eduTeam="";
+function eduId_(){ return "P"+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+function eduDn_(s){ s=String(s||"").slice(0,10); return /^\d{4}-\d{2}-\d{2}$/.test(s)?Math.round(Date.parse(s+"T00:00:00Z")/864e5):null; }
+function eduPlus_(s,n){ var d=eduDn_(s); return d===null?"":new Date((d+n)*864e5).toISOString().slice(0,10); }
+function eduWork_(s){ var d=eduDn_(s); if(d===null) return ""; var w=new Date(d*864e5).getUTCDay(); return eduPlus_(s, w===6?2:(w===0?1:0)); }   // 주말이면 다음 월요일
+function eduTeam_(x){ return (x&&x.team==="현장")?"현장":"품질"; }
+function eduActive_(m){ var l=eduDn_(m&&m.leave); return !!(m&&m.name) && (l===null || l>=eduDn_(qmsToday_())); }
+function eduMem_(name){ var k=eduKey_(name); return ((__eduData&&__eduData.members)||[]).filter(function(m){ return eduKey_(m.name)===k; })[0]||null; }
+function eduGone_(name){ var m=eduMem_(name); return !!m && !eduActive_(m); }
+function eduDue_(c){ return c&&c.date?eduAddMonths_(c.date,(Number(c.period)||1)*12):""; }
+// 계획의 대상자 → 지금 재직 중인 이름 ("전원" = 그 팀 전원, "MCT 전원" = 그 공정·배치 전원)
+function eduWho_(p){ var out=[], A=((__eduData&&__eduData.members)||[]).filter(eduActive_), tm=eduTeam_(p), add=function(n){ if(n && out.indexOf(n)<0) out.push(n); };
+  String(p.target||"").split(/[,，\n]+/).map(eduNorm_).filter(Boolean).forEach(function(t){ var g=t.match(/^(.*?)\s*전원$/); if(!g) return eduGone_(t)?0:add(t); A.forEach(function(m){ if(eduTeam_(m)===tm && (!g[1] || eduKey_(m.post)===eduKey_(g[1]))) add(m.name); }); });
+  return out; }
+function eduPeriod_(m, date){ if(eduTeam_(m)==="현장"){ var y=Number(String(date||qmsToday_()).slice(0,4))-(Number(m.cs)||9999); return y<=5?1:(y<=10?2:(y<=15?3:(y<=20?4:5))); } return m.year===EDU_YEARS[2]?2:(m.year===EDU_YEARS[3]?3:1); }
+// 할 일: 끝나지 않은 계획 + 인증일에서 계산한 재인증
+function eduTodo_(){ var P=((__eduData&&__eduData.plans)||[]).filter(function(p){ return !p.done; }).map(function(p){ return Object.assign({}, p, { who:eduWho_(p) }); }).filter(function(p){ return p.who.length; }), G={};
+  ((__eduData&&__eduData.certs)||[]).forEach(function(c){ var due=eduDue_(c), m=eduMem_(c.target); if(!due || !eduNorm_(c.target) || (m && !eduActive_(m))) return;
+    if(P.some(function(p){ return p.kind==="인증평가" && eduKey_(p.equip)===eduKey_(c.equip) && p.who.some(function(w){ return eduKey_(w)===eduKey_(c.target); }) && Math.abs(eduDn_(p.date)-eduDn_(due))<120; })) return;
+    var tm=m?eduTeam_(m):(EDU_PROCS.indexOf(c.equip)>=0?"현장":"품질"), ext=tm==="현장" && Number(c.period)===5, k=tm+"|"+c.equip+"|"+due+"|"+ext; if(!G[k]) G[k]={ id:"R|"+k, auto:1, date:due, team:tm, subject:c.equip+(ext?" 인증 연장 (부적합 이력 확인)":" 재인증"), kind:"인증평가", equip:c.equip, who:[], hours:"", teacher:"" }; G[k].who.push(c.target); });
+  return P.concat(Object.keys(G).map(function(k){ return G[k]; })).sort(function(a,b){ return String(a.date||"9").localeCompare(String(b.date||"9")) || b.who.length-a.who.length || String(a.subject).localeCompare(String(b.subject)); }); }
+function eduCan_(){ try{ return auLv_("edu")==="edit"; }catch(_){ return true; } }
+function eduDd_(s){ var a=eduDn_(s); return a===null?null:a-eduDn_(qmsToday_()); }
+function eduDt_(n){ return n===null?"":(n<0?(-n)+"일 지남":(n===0?"오늘":n+"일 남음")); }
+function eduCol_(n){ return n===null?"":(n<0?"r":(n<=30?"o":"g")); }
+// 최신 공유 기록을 받아 그 위에 고침 (다른 PC가 넣은 내용을 덮지 않게)
+function eduMut_(fn, ok){ if(__eduDirty){ alert("아래 [기록 수정]에 저장하지 않은 내용이 있습니다. 먼저 저장해 주세요."); return; }
+  qShareLoad_("eduData", function(sv){ if(!(sv && typeof sv==="object") && (__eduData.members||[]).length){ alert("공유 기록을 읽지 못해 저장하지 않았습니다. 잠시 후 다시 해 주세요."); return; }
+    if(sv && typeof sv==="object") __eduData=sv; ["members","history","certs","plans"].forEach(function(k){ if(!Array.isArray(__eduData[k])) __eduData[k]=[]; });
+    var r=fn(__eduData); if(typeof r==="string"){ alert(r); return; } eduSave_(); eduBox_(null); renderEduPanel(); if(ok) try{ qShareToast_(ok, true); }catch(_){} }); }
+function eduBox_(title, body, onOk, okTxt){ var o=document.getElementById("ed-ov"); if(o) o.remove(); if(!title) return null; o=document.createElement("div"); o.id="ed-ov";
+  o.innerHTML='<div class="ed-m"><div class="ed-mh"><b>'+title+'</b><button type="button" data-x aria-label="닫기">✕</button></div><div class="ed-mb">'+body+'</div><div class="ed-mf"><button type="button" class="ed-b2" data-x>닫기</button><button type="button" class="ed-b1" data-ok>'+okTxt+'</button></div></div>';
+  document.body.appendChild(o); o.addEventListener("click", function(e){ if(e.target.closest("[data-x]")) return o.remove(); var b=e.target.closest("[data-ok]"); if(b) onOk(o, b); }); return o; }
+/* 완료 처리: 이력 기록 + 인증일 갱신, 미참석·불합격은 1주일 뒤 다시 계획 */
+function eduDone_(id){ var p=eduTodo_().filter(function(x){ return x.id===id; })[0]; if(!p) return; var E=eduEsc_, cert=p.kind==="인증평가", fld=p.team==="현장", t=qmsToday_();
+  var o=eduBox_((cert?"평가 결과 · ":"교육 완료 · ")+E(p.subject), '<div class="ed-f"><label>실시일<input type="date" id="ed-d" value="'+t+'"></label><label>시간(h)<input id="ed-h" inputmode="decimal" value="'+E(p.hours||"")+'"></label><label>강사·평가자<input id="ed-t" value="'+E(p.teacher||"")+'"></label></div>'
+    +'<div class="ed-s">'+(cert?'합격한 사람만 체크하세요. 체크를 빼면 1주일 뒤 재평가가 계획에 들어갑니다.':'참석한 사람만 체크하세요. 체크를 빼면 1주일 뒤 보충 교육이 계획에 들어갑니다.')+(cert&&fld?' 현장 합격 기준: 총점 80점 이상, 실기 42점 이상, ★ 항목 모두 5점.':'')+'</div>'
+    +p.who.map(function(w,i){ var m=eduMem_(w)||{team:p.team}, per=eduPeriod_(m,t); return '<div class="ed-p" data-w="'+E(w)+'"><label class="ed-ck"><input type="checkbox" data-c checked> <b>'+E(w)+'</b></label><label>점수<input data-s inputmode="numeric" style="width:64px"></label>'+(cert?'<label>주기(년)<select data-p>'+[1,2,3,4,5].map(function(n){ return '<option'+(n===per?' selected':'')+'>'+n+'</option>'; }).join("")+'</select></label>'+(fld?'<label>LEVEL<select data-l>'+["Ⅱ","Ⅲ","Ⅳ"].map(function(l){ return '<option'+(l===m.lv?' selected':'')+'>'+l+'</option>'; }).join("")+'</select></label>':''):'')+'</div>'; }).join(""), function(o, b){
+      var g=function(i){ return eduNorm_(o.querySelector(i).value); }, d=g("#ed-d"), h=g("#ed-h"), tc=g("#ed-t"); if(eduDn_(d)===null){ alert("실시일을 넣어 주세요."); return; } if(eduDn_(d)>eduDn_(qmsToday_())){ alert("실시일이 오늘보다 뒤입니다."); return; }
+      var R=[].slice.call(o.querySelectorAll("[data-w]")).map(function(x){ var q=function(s){ var e=x.querySelector(s); return e?eduNorm_(e.value):""; }; return { w:x.getAttribute("data-w"), ok:x.querySelector("[data-c]").checked, s:q("[data-s]"), p:q("[data-p]"), l:q("[data-l]") }; });
+      if(cert && R.some(function(r){ return r.ok && r.s==="" && !/연장/.test(p.subject); })){ alert("합격한 사람의 점수를 넣어 주세요."); return; }
+      b.disabled=true; setTimeout(function(){ b.disabled=false; }, 4000);
+      eduMut_(function(D){ if(!p.auto){ var q=D.plans.filter(function(x){ return x.id===p.id; })[0]; if(!q || q.done) return "다른 PC에서 이미 처리했거나 지운 교육입니다."; q.done=d; }
+        else if(!D.certs.some(function(c){ return eduKey_(c.equip)===eduKey_(p.equip) && eduDue_(c)===p.date && p.who.indexOf(c.target)>=0; })) return "다른 PC에서 이미 처리한 재인증입니다.";
+        var G={}; R.forEach(function(r){ if(!r.ok && !cert) return; var k=r.s+"|"+r.ok; (G[k]=G[k]||{ s:r.s, ok:r.ok, w:[] }).w.push(r.w); });
+        Object.keys(G).forEach(function(k){ D.history.push({ date:d, team:p.team, subject:p.subject, target:G[k].w.join(", "), hours:h, score:G[k].s, cert:G[k].ok?"Y":"N", teacher:tc }); });
+        if(cert) R.forEach(function(r){ if(!r.ok) return; var c=D.certs.filter(function(x){ return eduKey_(x.target)===eduKey_(r.w) && eduKey_(x.equip)===eduKey_(p.equip); })[0]; if(!c){ c={ target:r.w, equip:p.equip }; D.certs.push(c); } c.date=d; c.period=r.p; if(fld) c.level=r.l; });
+        var no=R.filter(function(r){ return !r.ok; }).map(function(r){ return r.w; }); if(no.length) D.plans.push({ id:eduId_(), date:eduWork_(eduPlus_(d,cert?5:7)), team:p.team, subject:p.subject.replace(/ \((재평가|보충)\)$/,"")+(cert?" (재평가)":" (보충)"), target:no.join(", "), kind:p.kind, equip:p.equip||"", hours:p.hours||"", teacher:p.teacher||"" });
+      }, "✅ 기록했습니다: "+p.subject); }, "기록하기"); return o; }
+/* 입사자 등록 — QP-730 신입 교육 단계(현장 4주, 품질 1개월 OJT)를 계획에 자동으로 넣음 */
+function eduHire_(){ var opt=function(L){ return L.map(function(x){ return '<option>'+x+'</option>'; }).join(""); };
+  var o=eduBox_("입사자 등록", '<div class="ed-f"><label>이름<input id="ed-n"></label><label>구분<select id="ed-g"><option>현장</option><option>품질</option></select></label><label id="ed-pl">공정<select id="ed-p">'+opt(EDU_PROCS)+'</select></label><label>입사일<input type="date" id="ed-d" value="'+qmsToday_()+'"></label><label id="ed-cl">이 공정 경력(년)<input id="ed-c" inputmode="numeric" value="0"></label><label id="ed-yl" style="display:none">연차<select id="ed-y">'+opt(EDU_YEARS)+'</select></label></div><div class="ed-s" id="ed-i"></div>', function(o, b){
+      var g=function(i){ return eduNorm_(o.querySelector(i).value); }, n=g("#ed-n"), tm=g("#ed-g"), po=g("#ed-p"), d=g("#ed-d"), f=tm==="현장", c=Math.max(0,parseInt(g("#ed-c"),10)||0); if(!n){ alert("이름을 넣어 주세요."); return; } if(/[,，]|전원/.test(n)){ alert("이름에 쉼표나 '전원'은 쓸 수 없습니다."); return; } if(eduDn_(d)===null){ alert("입사일을 넣어 주세요."); return; }
+      eduMut_(function(D){ var m=eduMem_(n); if(m && eduActive_(m)) return "이미 재직 중인 이름입니다: "+n+"\n동명이인이면 '"+n+"B'처럼 구분해 주세요."; if(!m){ m={ name:n }; D.members.push(m); }
+        m.team=tm; m.post=po; m.join=d; m.leave=""; m.year=f?"":g("#ed-y"); m.cs=f?String(Number(d.slice(0,4))-c):""; if(f) m.lv="";
+        D.certs=D.certs.filter(function(x){ return eduKey_(x.target)!==eduKey_(n); });   // 재입사: 예전 인증은 다시 평가
+        eduJoin_(m).forEach(function(p){ D.plans.push(p); }); }, "✅ 입사자 등록: "+n+" — 신입 교육이 계획에 들어갔습니다"); }, "등록하기");
+  var upd=function(){ var f=o.querySelector("#ed-g").value==="현장", s=o.querySelector("#ed-p"); if(s.getAttribute("data-t")!==String(f)){ s.innerHTML=opt(f?EDU_PROCS:EDU_POSTS); s.setAttribute("data-t", String(f)); } o.querySelector("#ed-pl").firstChild.nodeValue=f?"공정":"배치"; o.querySelector("#ed-cl").style.display=f?"":"none"; o.querySelector("#ed-yl").style.display=f?"none":"";
+    var L=eduJoin_({ name:"-", team:f?"현장":"품질", post:s.value, join:o.querySelector("#ed-d").value }); o.querySelector("#ed-i").innerHTML='<b>자동으로 들어갈 교육</b><br>'+L.map(function(p){ return p.date.slice(5)+' · '+eduEsc_(p.subject); }).join("<br>")+(f?'<br><br>작업자가 바뀌면 QP-850 4M 변경관리에 따라 신고 대상인지 확인하세요.':''); };
+  o.addEventListener("change", upd); upd(); }
+function eduJoin_(m){ var L=[], add=function(n,s,k,e,h){ L.push({ id:eduId_(), date:eduWork_(eduPlus_(m.join,n)), team:m.team, subject:"[신입] "+s, target:m.name, kind:k||"교육", equip:e||"", hours:h||"", teacher:"" }); }; if(eduDn_(m.join)===null) return L;
+  if(m.team==="현장"){ add(0,"공통 교육 (안전·도면 Rev·식별표·부적합 조치·취급)"); add(1,"1주차 보고 배우기 (작업표준서·사수 작업 관찰)"); add(7,"2~3주차 같이 하기 (사수 동반 작업)"); add(21,m.post+" 최초 인증 평가","인증평가",m.post); }
+  else { add(0,"안전·5S·청정 / QMS Portal 사용","","","4"); add(3,"도면·GD&T 기초","","","8"); add(7,"검사기준서·판정","","","4"); add(10,"범용 계측기 OJT","","","8"); var q=(EDU_REQ[m.post]||[]).filter(function(x){ return x!=="범용계측기"; }); q.concat(["범용계측기"]).forEach(function(e){ add(28,e+" 최초 인증 평가","인증평가",e); }); }
+  return L; }
+/* 퇴사 처리 — 기록은 남기고 현황·알림·다음 교육에서만 뺌 */
+function eduLeave_(){ var A=(__eduData.members||[]).filter(eduActive_).sort(function(a,b){ return eduTeam_(b).localeCompare(eduTeam_(a)) || String(a.name).localeCompare(String(b.name)); }), E=eduEsc_; if(!A.length) return;
+  var o=eduBox_("퇴사 처리", '<div class="ed-f"><label>이름<select id="ed-n"><option value="">고르세요</option>'+A.map(function(m){ return '<option value="'+E(m.name)+'">'+E(m.name)+' ('+eduTeam_(m)+' · '+E(m.post||"")+')</option>'; }).join("")+'</select></label><label>퇴사일(마지막 근무일)<input type="date" id="ed-d" value="'+qmsToday_()+'"></label></div><div class="ed-s" id="ed-i">교육·인증 기록은 그대로 남습니다. 퇴사일 다음 날부터 인증 현황, 알림, 다음 교육에서 빠집니다.</div>', function(o){
+      var n=eduNorm_(o.querySelector("#ed-n").value), d=o.querySelector("#ed-d").value; if(!n){ alert("퇴사자를 고르세요."); return; } if(eduDn_(d)===null){ alert("퇴사일을 넣어 주세요."); return; }
+      eduMut_(function(D){ var m=eduMem_(n); if(!m) return "이름을 찾지 못했습니다."; m.leave=d; }, "퇴사 처리: "+n+" ("+d+")"); }, "퇴사 처리");
+  o.querySelector("#ed-n").addEventListener("change", function(){ var n=this.value, k=eduKey_(n), C=(__eduData.certs||[]).filter(function(c){ return eduKey_(c.target)===k; }), only=C.filter(function(c){ return !(__eduData.certs||[]).some(function(x){ return eduKey_(x.equip)===eduKey_(c.equip) && eduKey_(x.target)!==k && !eduGone_(x.target) && eduDd_(eduDue_(x))>=0; }); });
+    o.querySelector("#ed-i").innerHTML='교육·인증 기록은 그대로 남습니다. 퇴사일 다음 날부터 인증 현황, 알림, 다음 교육에서 빠집니다.'+(n?'<br>가진 인증: '+(C.length?C.map(function(c){ return E(c.equip); }).join(", "):"없음"):'')+(only.length?'<br><b style="color:#B42318">⚠ 퇴사하면 인증자가 없어지는 항목: '+only.map(function(c){ return E(c.equip); }).join(", ")+'</b>':''); }); }
+function eduBack_(n){ if(!confirm(n+" 님의 퇴사 처리를 취소할까요?")) return; eduMut_(function(){ var m=eduMem_(n); if(!m) return "이름을 찾지 못했습니다."; m.leave=""; }, "퇴사 처리 취소: "+n); }
+function eduCertHtml_(T){ var E=eduEsc_, D=__eduData, A=(D.members||[]).filter(function(m){ return eduActive_(m) && eduTeam_(m)===T; }), todo=eduTodo_(), of=function(m){ return (D.certs||[]).filter(function(c){ return eduKey_(c.target)===eduKey_(m.name) && eduNorm_(c.equip); }); };
+  if(!A.length) return '<div class="ed-e">'+T+' 인원이 없습니다. [입사자 등록]이나 [교육세트 업로드]로 넣어 주세요.</div>';
+  var plan=function(m,e){ return todo.filter(function(p){ return !p.auto && p.kind==="인증평가" && eduKey_(p.equip)===eduKey_(e) && p.who.some(function(w){ return eduKey_(w)===eduKey_(m.name); }); })[0]; };
+  var cell=function(m,e,c,req){ if(c){ var du=eduDue_(c), n=eduDd_(du); return '<td data-h="'+E(e)+'"><div class="ed-c '+(eduCol_(n)||"g")+'"><span>받음 '+E(String(c.date||"-").slice(2)||"-")+'</span><b>재인증 '+E(du.slice(2)||"-")+'</b><i>'+(n===null?"":(n<0?"만료 · ":"")+eduDt_(n))+'</i></div></td>'; }
+    var p=plan(m,e); return req||p?'<td data-h="'+E(e)+'"><div class="ed-c x"><span>아직 없음</span><b>'+(p?E(p.date.slice(2)):'계획 없음')+'</b>'+(p?'<i>평가 예정</i>':'')+'</div></td>':'<td class="ed-no">-</td>'; };
+  var h='';
+  if(T==="품질"){ var ex=[]; A.forEach(function(m){ of(m).forEach(function(c){ if(EDU_EQUIP.indexOf(c.equip)<0 && ex.indexOf(c.equip)<0) ex.push(c.equip); }); }); var Q=EDU_EQUIP.concat(ex);
+    h='<thead><tr><th>이름</th>'+Q.map(function(e){ return '<th>'+E(e)+'</th>'; }).join("")+'</tr></thead><tbody>'+A.map(function(m){ var C=of(m), rq=EDU_REQ[m.post]||[]; return '<tr><th scope="row">'+E(m.name)+'<small>'+E(m.post||"")+' · 인증 '+C.length+'개</small></th>'+Q.map(function(e){ return cell(m,e,C.filter(function(c){ return eduKey_(c.equip)===eduKey_(e); })[0],rq.indexOf(e)>=0); }).join("")+'</tr>'; }).join("")+'</tbody>'; }
+  else { A.sort(function(a,b){ return EDU_PROCS.indexOf(a.post)-EDU_PROCS.indexOf(b.post); }); h='<thead><tr><th>이름</th><th>공정</th><th>경력</th><th>LEVEL</th><th>인증 받은 날</th><th>재인증</th><th>상태</th></tr></thead><tbody>'+A.map(function(m){ var C=of(m), L=C.slice(); if(m.post && !C.some(function(c){ return eduKey_(c.equip)===eduKey_(m.post); })) L.unshift(null);
+      return L.map(function(c){ var e=c?c.equip:m.post, du=c?eduDue_(c):"", n=c?eduDd_(du):null, p=c?null:plan(m,e), y=m.cs?Math.max(0,Number(qmsToday_().slice(0,4))-Number(m.cs)):null; return '<tr><th scope="row">'+E(m.name)+'</th><td data-h="공정">'+E(e)+'</td><td data-h="경력">'+(y===null?"-":y+"년")+'</td><td data-h="LEVEL">'+(c&&c.level?'<b>'+E(c.level)+'</b>':(m.lv?E(m.lv)+' <small>(임시)</small>':"-"))+'</td><td data-h="받은 날">'+(c?E(c.date):'<span class="ed-g">아직 없음</span>')+'</td><td data-h="재인증">'+(c?'<b>'+E(du)+'</b>':(p?'최초 평가 '+E(p.date):'-'))+'</td><td data-h="상태"><em class="'+(c?eduCol_(n):"x")+'">'+(c?((n<0?"만료 · ":"")+eduDt_(n)):(p?"인증 전":"평가 계획 없음"))+'</em></td></tr>'; }).join(""); }).join("")+'</tbody>'; }
+  return '<div class="ed-tw"><table class="ed-ct '+(T==="품질"?"q":"f")+'">'+h+'</table></div>'; }
+function eduNextHtml_(){ var E=eduEsc_, all=eduTodo_(), can=eduCan_(); return ["품질","현장"].map(function(T){ var L=all.filter(function(p){ return p.team===T && p.date; }), a=L[0]; if(!a) return '<div class="ed-n"><div class="ed-nt">'+T+' · 다음 교육</div><div class="ed-e">예정된 교육이 없습니다.</div></div>'; var n=eduDd_(a.date);
+    var who=function(p){ return p.who.length>6?p.who.slice(0,5).join(", ")+" 외 "+(p.who.length-5)+"명":p.who.join(", "); };
+    return '<div class="ed-n '+eduCol_(n)+'"><div class="ed-nt">'+T+' · 다음에 할 교육</div><div class="ed-ns">'+E(a.subject)+'</div><div class="ed-nd"><b>'+E(a.date)+'</b> <em class="'+eduCol_(n)+'">'+eduDt_(n)+'</em></div><div class="ed-nw">대상 '+a.who.length+'명: '+E(who(a))+(a.teacher?' · 강사 '+E(a.teacher):'')+'</div>'+(can?'<button type="button" class="ed-b1" data-done="'+E(a.id)+'">완료 처리</button>':'')
+      +(L.length>1?'<div class="ed-nl"><b>그다음</b>'+L.slice(1,6).map(function(p){ var d=eduDd_(p.date); return '<div><span class="'+(d<=30?eduCol_(d):"")+'">'+E(p.date.slice(2))+'</span>'+E(p.subject)+' <small>'+E(p.who.length>2?p.who[0]+" 외 "+(p.who.length-1)+"명":p.who.join(", "))+'</small></div>'; }).join("")+(L.length>6?'<small>외 '+(L.length-6)+'건은 아래 연도별 표에 있습니다</small>':'')+'</div>':'')+'</div>'; }).join(""); }
+function eduYearHtml_(){ var E=eduEsc_, D=__eduData, now=Number(qmsToday_().slice(0,4)), can=eduCan_(), todo=eduTodo_(); if(!__eduYear){ __eduYear=now; if((D.plans||[]).some(function(p){ return Number(String(p.date).slice(0,4))===now+1; }) && !(D.history||[]).some(function(h){ return Number(String(h.date).slice(0,4))===now-1; })) __eduYear=now+1; }
+  var Y=[__eduYear-1,__eduYear], get=function(y){ var o=[]; (D.history||[]).forEach(function(h){ if(String(h.date).slice(0,4)===String(y)) o.push({ date:h.date, team:eduTeam_(h), s:h.subject, w:h.target, ok:1, sc:h.score, ng:h.cert==="N" }); }); todo.forEach(function(p){ if(String(p.date).slice(0,4)===String(y)) o.push({ date:p.date, team:p.team, s:p.subject, w:p.who.length>4?(p.target&&/전원/.test(p.target)?p.target+" "+p.who.length+"명":p.who[0]+" 외 "+(p.who.length-1)+"명"):p.who.join(", "), id:p.id }); }); return o.filter(function(x){ return !__eduTeam || x.team===__eduTeam; }).sort(function(a,b){ return String(a.date).localeCompare(String(b.date)); }); };
+  var I=Y.map(get), it=function(x){ var n=eduDd_(x.date); return '<div class="ed-i '+(x.ok?"ok":eduCol_(n))+'"><span class="ed-id">'+E(String(x.date).slice(8,10))+'일</span><span class="ed-tg '+(x.team==="현장"?"f":"q")+'">'+x.team+'</span><div><b>'+E(x.s)+'</b><small>'+E(x.w)+(x.ok?(x.sc?' · '+E(x.sc)+'점':'')+(x.ng?' · 불합격':''):' · '+eduDt_(n))+'</small></div>'+(x.ok?'<i>✔</i>':(can?'<button type="button" data-done="'+E(x.id)+'">완료</button>':''))+'</div>'; };
+  var hd=Y.map(function(y,i){ var d=I[i].filter(function(x){ return x.ok; }).length, r=I[i].length-d; return '<th>'+y+'년<small>'+(d?'실시 '+d+'건':'')+(d&&r?' · ':'')+(r?'예정 '+r+'건':'')+(!d&&!r?'기록 없음':'')+'</small></th>'; }).join("");
+  var rows=''; for(var m=1;m<=12;m++){ var mm=(m<10?"0":"")+m, c=I.map(function(L){ return L.filter(function(x){ return String(x.date).slice(5,7)===mm; }); }); if(!c[0].length && !c[1].length) continue; rows+='<tr><th scope="row">'+m+'월</th>'+c.map(function(L,i){ return '<td data-h="'+Y[i]+'년">'+(L.map(it).join("")||'<span class="ed-g">-</span>')+'</td>'; }).join("")+'</tr>'; }
+  return '<div class="ed-yh"><button type="button" data-y="-1" aria-label="이전 연도">◀</button><b>'+Y[0]+'년 · '+Y[1]+'년</b><button type="button" data-y="1" aria-label="다음 연도">▶</button><span>'+["","품질","현장"].map(function(t){ return '<button type="button" data-tm="'+t+'" aria-pressed="'+(__eduTeam===t)+'">'+(t||"전체")+'</button>'; }).join("")+'</span></div><table class="ed-yt"><thead><tr><th>월</th>'+hd+'</tr></thead><tbody>'+(rows||'<tr><td colspan="3" class="ed-e">기록이 없습니다.</td></tr>')+'</tbody></table>'; }
+var EDU_CSS='#view-edu .ed-card{background:#fff;border:1px solid #E4E7EC;border-radius:12px;padding:14px;margin-bottom:14px;color:#1F2A44}#view-edu .ed-t{font-size:15.5px;font-weight:800;margin-bottom:8px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}#view-edu .ed-t small{font-size:12px;font-weight:500;color:#5A6478}'
+ +'.ed-b1,.ed-b2{border:none;border-radius:8px;padding:8px 14px;font-weight:700;font-size:13px;cursor:pointer;background:#1F5FBF;color:#fff}.ed-b2{background:#fff;color:#1F2A44;border:1px solid #C9D3E0}.ed-b1:disabled{opacity:.5}'
+ +'#view-edu .ed-ng{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}#view-edu .ed-n{background:#fff;border:1px solid #E4E7EC;border-left:6px solid #12805C;border-radius:12px;padding:12px 14px;color:#1F2A44;min-width:0}#view-edu .ed-n.o{border-left-color:#DC6803}#view-edu .ed-n.r{border-left-color:#D92D20}#view-edu .ed-nt{font-size:12.5px;font-weight:700;color:#5A6478}#view-edu .ed-ns{font-size:18px;font-weight:800;margin:3px 0;overflow-wrap:anywhere}#view-edu .ed-nd{font-size:14px;margin-bottom:3px}#view-edu .ed-nw{font-size:13px;color:#344054;margin-bottom:8px}#view-edu .ed-nl{border-top:1px solid #EAECF0;margin-top:10px;padding-top:8px;font-size:12.5px;line-height:1.75}#view-edu .ed-nl span{display:inline-block;width:66px;font-weight:700}#view-edu .ed-nl small,#view-edu .ed-g{color:#667085}#view-edu .ed-nl span.o{color:#B54708}#view-edu .ed-nl span.r{color:#B42318}'
+ +'#view-edu em{font-style:normal;font-weight:800;font-size:12px;border-radius:999px;padding:2px 9px;background:#E7F6EF;color:#085D3A;white-space:nowrap}#view-edu em.o{background:#FEF0C7;color:#93370D}#view-edu em.r{background:#FEE4E2;color:#912018}#view-edu em.x{background:#F2F4F7;color:#475467}'
+ +'#view-edu .ed-tw{overflow-x:auto}#view-edu .ed-ct,#view-edu .ed-yt{border-collapse:collapse;width:100%;font-size:12.5px;background:#fff}#view-edu .ed-ct th,#view-edu .ed-ct td,#view-edu .ed-yt th,#view-edu .ed-yt td{border:1px solid #E4E7EC;padding:5px;text-align:center;color:#1F2A44;background:#fff;white-space:normal;vertical-align:middle}#view-edu .ed-ct thead th,#view-edu .ed-yt thead th{background:#EEF3FA;font-weight:800;padding:7px 5px;position:static}#view-edu .ed-ct tbody th{font-size:14px;font-weight:800;white-space:nowrap;text-align:left;padding:6px 9px}#view-edu .ed-ct th small,#view-edu .ed-yt th small{display:block;font-size:11px;font-weight:500;color:#5A6478}#view-edu .ed-ct td.ed-no{color:#C0C6D0}#view-edu .ed-ct.f td,#view-edu .ed-ct.f tbody th{padding:7px 9px}'
+ +'#view-edu .ed-c{border-radius:7px;padding:5px 2px;line-height:1.45;background:#E7F6EF;color:#085D3A;min-width:78px}#view-edu .ed-c span,#view-edu .ed-c b,#view-edu .ed-c i{display:block;font-style:normal;font-size:11px;white-space:nowrap}#view-edu .ed-c b{font-size:11.5px}#view-edu .ed-c.o{background:#FEF0C7;color:#93370D}#view-edu .ed-c.r{background:#FEE4E2;color:#912018}#view-edu .ed-c.x{background:#fff;color:#475467;border:1px dashed #98A2B3}#view-edu .ed-e{color:#667085;font-size:13px;padding:10px 0}'
+ +'#view-edu .ed-yh{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}#view-edu .ed-yh button{border:1px solid #C9D3E0;background:#fff;color:#1F2A44;border-radius:7px;padding:5px 11px;font-weight:700;cursor:pointer}#view-edu .ed-yh span{margin-left:auto;display:flex;gap:4px}#view-edu .ed-yh button[aria-pressed=true]{background:#1F2A44;color:#fff}#view-edu .ed-yt{table-layout:fixed}#view-edu .ed-yt th:first-child{width:52px}#view-edu .ed-yt td,#view-edu .ed-yt td *{text-align:left!important}#view-edu .ed-yt td{vertical-align:top}'
+ +'#view-edu .ed-i{display:flex;gap:7px;align-items:center;padding:5px 6px;border-radius:7px;margin-bottom:3px;background:#F5F8FF}#view-edu .ed-i.ok{background:#F9FAFB}#view-edu .ed-i.o{background:#FEF6E0}#view-edu .ed-i.r{background:#FEECEA}#view-edu .ed-i>div{flex:1;min-width:0;overflow-wrap:anywhere}#view-edu .ed-i small{display:block;color:#5A6478;font-size:11.5px}#view-edu .ed-i i{font-style:normal;color:#12805C;font-weight:800}#view-edu .ed-id{font-weight:800;white-space:nowrap;min-width:30px}#view-edu .ed-i button{border:1px solid #1F5FBF;color:#1F5FBF;background:#fff;border-radius:6px;padding:4px 9px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}#view-edu .ed-tg{font-size:11px;font-weight:800;border-radius:5px;padding:1px 6px;background:#E0EAFF;color:#2D3E8F;white-space:nowrap}#view-edu .ed-tg.f{background:#FDEAD7;color:#8A3A0B}'
+ +'#view-edu details>summary{cursor:pointer;font-weight:800;font-size:14.5px;color:#1F2A44}#view-edu .ed-lv{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-top:1px solid #EAECF0;padding:7px 0;font-size:13px}'
+ +'#ed-ov{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:100060;display:flex;align-items:center;justify-content:center;padding:14px}#ed-ov .ed-m{background:#fff;color:#1F2A44;border-radius:14px;width:100%;max-width:620px;max-height:90vh;display:flex;flex-direction:column;overflow:hidden}#ed-ov .ed-mh{background:#1F2A44;color:#fff;padding:12px 16px;display:flex;justify-content:space-between;gap:10px}#ed-ov .ed-mh button{background:none;border:none;color:#fff;font-size:18px;cursor:pointer}#ed-ov .ed-mb{padding:14px 16px;overflow:auto}#ed-ov .ed-mf{padding:10px 16px;border-top:1px solid #E4E7EC;display:flex;justify-content:flex-end;gap:8px}#ed-ov .ed-f{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}#ed-ov label{font-size:12px;font-weight:700;color:#5A6478}#ed-ov .ed-f input,#ed-ov .ed-f select{display:block;width:100%;box-sizing:border-box;margin-top:3px}#ed-ov input:not([type=checkbox]),#ed-ov select{padding:7px;border:1px solid #C9D3E0;border-radius:7px;font-size:14px;background:#fff;color:#1F2A44}#ed-ov .ed-s{font-size:12.5px;color:#344054;line-height:1.6;margin:12px 0 8px}#ed-ov .ed-p{display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-top:1px solid #EAECF0;padding:7px 0}#ed-ov .ed-ck{min-width:110px;font-size:14px;color:#1F2A44}#ed-ov .ed-ck input{width:17px;height:17px;vertical-align:-3px}'
+ +'@media(max-width:1200px){#view-edu .ed-ct.q th,#view-edu .ed-ct.q td{padding:3px}#view-edu .ed-ct.q thead th{font-size:11.5px}#view-edu .ed-ct.q tbody th{font-size:13px;padding:4px 5px}}'
+ +'@media(max-width:900px){#view-edu .ed-ct,#view-edu .ed-ct tbody{display:block}#view-edu .ed-ct thead{display:none}#view-edu .ed-ct tr{display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:6px;border:1px solid #E4E7EC;border-radius:10px;padding:8px;margin-bottom:8px}#view-edu .ed-ct tbody th{grid-column:1/-1;border:none;padding:2px}#view-edu .ed-ct th small{display:inline;margin-left:8px}#view-edu .ed-ct td{border:none;padding:0;text-align:left}#view-edu .ed-ct td.ed-no{display:none}#view-edu .ed-ct td::before{content:attr(data-h);display:block;font-weight:800;font-size:12px;color:#344054}#view-edu .ed-ct td .ed-c{padding:5px 8px}#view-edu .ed-ct.f td{padding:2px}#view-edu .ed-ct.f td::before{color:#667085;font-weight:600;font-size:11px}}'
+ +'@media(max-width:760px){#view-edu .ed-ng{grid-template-columns:1fr}#view-edu .ed-yt,#view-edu .ed-yt tbody{display:block}#view-edu .ed-yt thead{display:none}#view-edu .ed-yt tr{display:block;margin-bottom:10px}#view-edu .ed-yt th[scope]{display:block;width:auto;background:#EEF3FA;text-align:left}#view-edu .ed-yt td{display:block}#view-edu .ed-yt td::before{content:attr(data-h);display:block;font-weight:800;font-size:12px;margin-bottom:3px}#view-edu .ed-yh span{margin-left:0}}}';
 function renderEduPanel(){
   var panel=document.getElementById("qpanel-edu"); if(!panel) return;
-  if(!__eduData) __eduData=eduDefault_();
-  var M=__eduData.members||[], H=__eduData.history||[], Cs=__eduData.certs||[];
-
-  // 재인증 임박 계산
-  var alerts=[];
-  Cs.forEach(function(c){ if(!c.date) return; var per=Number(c.period)||1; var due=eduAddMonths_(c.date, per*12); var dl=eduDaysLeft_(due); if(dl!==null && dl<=30){ alerts.push({t:c.target,e:c.equip,due:due,dl:dl}); } });
-  alerts.sort(function(a,b){ return a.dl-b.dl; });
-  var alertHtml = alerts.length ? '<div style="background:#FDECEC;border:1px solid #E7C9C9;border-radius:10px;padding:10px 14px;margin-bottom:12px;"><b style="color:#8A1F1F;">🔔 재인증 임박/만료 '+alerts.length+'건</b><div style="margin-top:5px;font-size:12.5px;color:#8A1F1F;">'+alerts.map(function(a){ return eduEsc_(a.t||"?")+' · '+eduEsc_(a.e||"")+' → '+a.due+(a.dl<0?' <b>('+(-a.dl)+'일 초과)</b>':' ('+a.dl+'일 남음)'); }).join(" &nbsp;|&nbsp; ")+'</div></div>' : '';
-
-  var names=M.map(function(m){return m.name;}).filter(Boolean);
-  var posts=["수입검사","측정검사","Date관리","출하검사","중간관리","전체관리"];
-  var years=["신규~1년","1~3년차","3~5년차","5~8년차 이상"];
-
-  var mRows=(M.length?M:[{}]).map(function(m){ return '<tr><td>'+eduInput_("name",m.name)+'</td><td>'+eduSel_("post",m.post||posts[0],posts)+'</td><td>'+eduSel_("year",m.year||years[1],years)+'</td><td style="text-align:center;">'+eduDel_()+'</td></tr>'; }).join("");
-  var hRows=(H.length?H:[{}]).map(function(h){ return '<tr><td>'+eduInput_("date",h.date,"2026-08-20")+'</td><td>'+eduInput_("subject",h.subject,"과목")+'</td><td>'+eduInput_("target",h.target,"대상자")+'</td><td>'+eduInput_("hours",h.hours,"h",'60px')+'</td><td>'+eduInput_("score",h.score,"점",'60px')+'</td><td>'+eduSel_("cert",h.cert||"N",["Y","N"])+'</td><td style="text-align:center;">'+eduDel_()+'</td></tr>'; }).join("");
-  var cRows=(Cs.length?Cs:[{}]).map(function(c){
-    var per=Number(c.period)||1; var due=c.date?eduAddMonths_(c.date,per*12):""; var dl=due?eduDaysLeft_(due):null;
-    var stColor=(dl===null)?"#8A93A6":(dl<0?"#C0392B":(dl<=30?"#B45309":"#1E7A46"));
-    var stTxt=(dl===null)?"-":(dl<0?(-dl)+"일 초과":dl+"일 남음");
-    return '<tr><td>'+eduInput_("target",c.target,"대상자")+'</td><td>'+eduSel_("equip",c.equip||EDU_EQUIP[0],EDU_EQUIP)+'</td><td>'+eduInput_("date",c.date,"인증일")+'</td><td>'+eduSel_("period",c.period||"1",["1","2","3"])+'</td><td style="text-align:center;white-space:nowrap;">'+(due||"-")+'</td><td style="text-align:center;color:'+stColor+';font-weight:700;white-space:nowrap;">'+stTxt+'</td><td style="text-align:center;">'+eduDel_()+'</td></tr>';
-  }).join("");
-
-  var sec=function(title,desc,tblId,heads,rows,addLabel){
-    return '<div class="table-wrap" style="padding:14px;margin-bottom:14px;">'
-      +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;"><b style="font-size:15px;color:#1F2A44;">'+title+'</b>'
-      +'<div><button type="button" class="edu-add" data-tbl="'+tblId+'" style="background:#0B7A8A;color:#fff;border:none;border-radius:7px;padding:6px 12px;font-weight:700;cursor:pointer;margin-right:6px;">'+addLabel+'</button>'
-      +'<button type="button" class="edu-savebtn" style="background:#1F2A44;color:#fff;border:none;border-radius:7px;padding:6px 12px;font-weight:700;cursor:pointer;">💾 저장</button></div></div>'
-      +(desc?'<div style="font-size:12px;color:#5A6478;margin-bottom:8px;">'+desc+'</div>':'')
-      +'<div style="overflow:auto;"><table id="'+tblId+'" style="border-collapse:collapse;width:100%;font-size:12.5px;min-width:520px;"><thead><tr>'
-      +heads.map(function(h){ return '<th style="border:1px solid #C9D3E0;background:#EEF3FA;color:#1F2A44;padding:6px;white-space:nowrap;">'+h+'</th>'; }).join("")
-      +'</tr></thead><tbody>'+rows+'</tbody></table></div></div>';
-  };
-
-  panel.innerHTML='<div style="padding:2px;">'
-    +'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">'
-    +  '<div style="font-weight:800;font-size:16px;color:#1F2A44;">👥 교육/자격 관리 <span style="font-size:12px;color:#8A93A6;font-weight:600;">· 인원·교육이력·자격인증·재인증 알림</span></div>'
-    +  '<div><input type="file" id="edu-file" accept=".xlsx,.xls" style="display:none;"><button type="button" id="edu-upload" style="background:#0B7A8A;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer;" title="교육 세트 엑셀을 올리면 병합됩니다(기존 유지, 신규만 추가)">📤 교육세트 업로드</button></div>'
-    +'</div>'
-    +alertHtml
-    +sec("① 인원","품질팀 인원과 배치·연차를 등록합니다.","edu-members",["이름","배치","연차","삭제"],mRows,"➕ 인원 추가")
-    +sec("② 교육 실시 이력","실시일·과목·대상자·시간·평가점수·자격부여(Y/N).","edu-history",["실시일","과목","대상자","시간(h)","평가","자격","삭제"],hRows,"➕ 이력 추가")
-    +sec("③ 자격 인증 / 재인증","인증일+주기(년)로 재인증 예정일이 자동 계산되고, 30일 이내면 위에 알림이 뜹니다. (주기: 신규~3년=1 · 3~5년=2 · 5~8년+=3)","edu-certs",["대상자","장비","인증일","주기(년)","재인증 예정","상태","삭제"],cRows,"➕ 인증 추가")
-    +'</div>';
-
-  // 이벤트
-  var __ef=document.getElementById("edu-file"); var __eu=document.getElementById("edu-upload"); if(__eu&&__ef){ __eu.addEventListener("click",function(){ __ef.click(); }); __ef.addEventListener("change",function(){ if(__ef.files&&__ef.files[0]) eduOnUpload_(__ef.files[0]); }); }
-  panel.querySelectorAll(".edu-savebtn").forEach(function(b){ b.addEventListener("click",function(){ eduCollect_(); renderEduPanel(); }); });
-  panel.querySelectorAll(".edu-add").forEach(function(b){ b.addEventListener("click",function(){ eduCollect_(); var t=b.getAttribute("data-tbl"); if(t==="edu-members") __eduData.members.push({}); else if(t==="edu-history") __eduData.history.push({}); else __eduData.certs.push({}); renderEduPanel(); }); });
-  panel.querySelectorAll(".edu-del").forEach(function(b){ b.addEventListener("click",function(){ var tr=b.closest("tr"); if(tr) tr.parentNode.removeChild(tr); eduCollect_(); renderEduPanel(); }); });
+  if(!__eduData) __eduData=eduDefault_(); if(!Array.isArray(__eduData.plans)) __eduData.plans=[]; __eduDirty=false;
+  if(!document.getElementById("edu-css")){ var st=document.createElement("style"); st.id="edu-css"; st.textContent=EDU_CSS; document.head.appendChild(st); }
+  var D=__eduData, E=eduEsc_, can=eduCan_(), M=D.members||[], H=D.history||[], Cs=D.certs||[], P=D.plans, was=panel.querySelector("#edu-edit"), open=was&&was.open;
+  var sel=function(k,v,L){ v=String(v==null?"":v); return eduSel_(k,v,L.indexOf(v)<0?[v].concat(L):L); }, tr=function(i,c){ return '<tr data-i="'+i+'">'+c.map(function(x){ return '<td>'+x+'</td>'; }).join("")+'<td style="text-align:center;">'+eduDel_()+'</td></tr>'; }, TM=["품질","현장"], PO=EDU_POSTS.concat(EDU_PROCS), EQ=EDU_EQUIP.concat(EDU_PROCS);
+  var mR=M.map(function(m,i){ return tr(i,[eduInput_("name",m.name),sel("team",eduTeam_(m),TM),sel("post",m.post,PO),sel("year",m.year,[""].concat(EDU_YEARS)),eduInput_("cs",m.cs,"예: 2010","76px"),eduInput_("join",m.join,"입사일","96px"),eduInput_("leave",m.leave,"퇴사일","96px")]); }).join("");
+  var hR=H.map(function(h,i){ return tr(i,[eduInput_("date",h.date,"2027-01-04","96px"),sel("team",eduTeam_(h),TM),eduInput_("subject",h.subject,"과목"),eduInput_("target",h.target,"대상자"),eduInput_("hours",h.hours,"h","50px"),eduInput_("score",h.score,"점","50px"),sel("cert",h.cert||"N",["Y","N"])]); }).join("");
+  var cR=Cs.map(function(c,i){ return tr(i,[eduInput_("target",c.target,"대상자"),sel("equip",c.equip,EQ),eduInput_("date",c.date,"인증일","96px"),sel("period",c.period||"1",["1","2","3","4","5"]),sel("level",c.level,["","Ⅱ","Ⅲ","Ⅳ"]),eduDue_(c)||"-"]); }).join("");
+  var pR=P.map(function(p,i){ return p.done?'<tr data-i="'+i+'" style="display:none">'+["date","team","subject","target","kind","equip","hours","teacher"].map(function(k){ return '<td><input data-k="'+k+'" value="'+E(p[k]||"")+'"></td>'; }).join("")+'</tr>':tr(i,[eduInput_("date",p.date,"2027-01-04","96px"),sel("team",eduTeam_(p),TM),eduInput_("subject",p.subject,"과목"),eduInput_("target",p.target,"이름, 전원, MCT 전원"),sel("kind",p.kind||"교육",["교육","인증평가"]),sel("equip",p.equip,[""].concat(EQ)),eduInput_("hours",p.hours,"h","50px"),eduInput_("teacher",p.teacher,"강사","90px")]); }).join("");
+  var sec=function(title,desc,id,heads,rows,add){ return '<div style="margin-top:16px;"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;"><b style="font-size:14px;color:#1F2A44;">'+title+' <small style="color:#5A6478;font-weight:500;">'+desc+'</small></b><span><button type="button" class="edu-add ed-b2" data-tbl="'+id+'">'+add+'</button> <button type="button" class="edu-savebtn ed-b1">💾 저장</button></span></div><div style="overflow:auto;max-height:420px;"><table id="'+id+'" style="border-collapse:collapse;width:100%;font-size:12.5px;min-width:820px;"><thead><tr>'+heads.concat(["삭제"]).map(function(h){ return '<th style="border:1px solid #C9D3E0;background:#EEF3FA;color:#1F2A44;padding:6px;white-space:nowrap;">'+h+'</th>'; }).join("")+'</tr></thead><tbody>'+rows+'</tbody></table></div></div>'; };
+  var act=M.filter(eduActive_), out=M.filter(function(m){ return m.name && !eduActive_(m); }), nT=function(t){ return act.filter(function(m){ return eduTeam_(m)===t; }).length; }, soon=0, over=0; Cs.forEach(function(c){ if(eduGone_(c.target)) return; var n=eduDd_(eduDue_(c)); if(n!==null){ if(n<0) over++; else if(n<=30) soon++; } });
+  panel.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;"><div style="font-weight:800;font-size:16px;color:#1F2A44;">👥 교육/자격 관리 <span style="font-size:12.5px;color:#5A6478;font-weight:600;">재직 품질 '+nT("품질")+'명 · 현장 '+nT("현장")+'명</span></div>'
+      +(can?'<div style="display:flex;gap:6px;flex-wrap:wrap;"><button type="button" class="ed-b1" data-a="hire">입사자 등록</button><button type="button" class="ed-b2" data-a="leave">퇴사 처리</button><input type="file" id="edu-file" accept=".xlsx,.xls" style="display:none;"><button type="button" id="edu-upload" class="ed-b2" title="교육 세트 엑셀을 올리면 병합됩니다(기존 유지, 신규만 추가)">교육세트 업로드</button></div>':'')+'</div>'
+    +'<div class="ed-ng">'+eduNextHtml_()+'</div>'
+    +'<div class="ed-card"><div class="ed-t">품질 인증 현황'+(over?'<em class="r">만료 '+over+'건</em>':'')+(soon?'<em class="o">30일 안에 재인증 '+soon+'건</em>':'')+'<small>점선은 배치에 필요하지만 아직 없는 인증</small></div>'+eduCertHtml_("품질")+'</div>'
+    +'<div class="ed-card"><div class="ed-t">현장 인증 현황<small>평가 전 LEVEL은 생산팀 기존 등급을 임시로 적용</small></div>'+eduCertHtml_("현장")+'</div>'
+    +'<div class="ed-card" id="edu-yearbox">'+eduYearHtml_()+'</div>'
+    +(out.length?'<div class="ed-card"><details><summary>퇴사자 '+out.length+'명</summary>'+out.map(function(m){ var C=Cs.filter(function(c){ return eduKey_(c.target)===eduKey_(m.name); }); return '<div class="ed-lv"><b>'+E(m.name)+'</b><span>'+eduTeam_(m)+' · '+E(m.post||"")+'</span><span>'+(m.join?E(m.join)+' 입사 · ':'')+E(m.leave)+' 퇴사</span><span class="ed-g">'+(C.length?'인증 '+C.map(function(c){ return E(c.equip)+' '+E(c.date); }).join(", "):'인증 없음')+'</span>'+(can?'<button type="button" class="ed-b2" data-back="'+E(m.name)+'" style="margin-left:auto;padding:4px 10px;">퇴사 취소</button>':'')+'</div>'; }).join("")+'</details></div>':'')
+    +'<div class="ed-card"><details id="edu-edit"'+(open?' open':'')+'><summary>기록 수정 (인원·계획·이력·인증)</summary>'
+    +sec("인원","경력 시작 연도는 현장만","edu-members",["이름","구분","배치/공정","연차(품질)","경력 시작","입사일","퇴사일"],mR,"인원 추가")
+    +sec("교육 계획","재인증은 자동으로 나오므로 적지 않아도 됨","edu-plans",["예정일","구분","과목","대상자","종류","인증 항목","시간","강사"],pR,"계획 추가")
+    +sec("교육 실시 이력","","edu-history",["실시일","구분","과목","대상자","시간","평가","자격"],hR,"이력 추가")
+    +sec("자격 인증","품질: 신규~3년 1년, 3~5년 2년, 5년 이상 3년 · 현장: 경력별 1~5년","edu-certs",["대상자","인증 항목","인증일","주기(년)","LEVEL","재인증 예정"],cR,"인증 추가")+'</details></div>';
+  panel.oninput=function(e){ if(e.target.closest("#edu-edit")) __eduDirty=true; }; panel.onchange=function(e){ if(e.target.id==="edu-file" && e.target.files && e.target.files[0]) eduOnUpload_(e.target.files[0]); else if(e.target.closest("#edu-edit")) __eduDirty=true; };
+  panel.onclick=function(e){ var b=e.target.closest("button"); if(!b) return; var a=b.getAttribute("data-a"), g=function(k){ return b.getAttribute(k); };
+    if(a==="hire") return eduHire_(); if(a==="leave") return eduLeave_(); if(b.id==="edu-upload") return document.getElementById("edu-file").click(); if(g("data-done")) return eduDone_(g("data-done")); if(g("data-back")) return eduBack_(g("data-back"));
+    if(g("data-y")){ __eduYear+=Number(g("data-y")); document.getElementById("edu-yearbox").innerHTML=eduYearHtml_(); return; } if(g("data-tm")!==null){ __eduTeam=g("data-tm"); document.getElementById("edu-yearbox").innerHTML=eduYearHtml_(); return; }
+    if(b.classList.contains("edu-savebtn")){ eduCollect_(); return renderEduPanel(); }
+    if(b.classList.contains("edu-add")){ var k=g("data-tbl"); eduCollect_(); __eduData[k.slice(4)].push(k==="edu-plans"?{ id:eduId_() }:{}); renderEduPanel(); var L=document.querySelectorAll("#"+k+" tbody tr"), r=L[L.length-1]; if(r){ r.scrollIntoView({ block:"nearest" }); var f=r.querySelector("input"); if(f) f.focus(); } return; }
+    if(b.classList.contains("edu-del")){ var x=b.closest("tr"), nm=(x.querySelector('[data-k="name"],[data-k="subject"],[data-k="target"]')||{}).value||""; if(nm && !confirm("'"+nm+"' 줄을 지울까요?\n퇴사자는 지우지 말고 [퇴사 처리]를 쓰면 기록이 남습니다.")) return; x.remove(); eduCollect_(); renderEduPanel(); } };
 }
 // 로드: 공유 먼저, 없으면 로컬
 (function(){
@@ -16645,7 +16746,7 @@ function qmsMorningAlerts_(){
     if(__cs[6]) items.push({icon:"🔍",title:"변경점 집중관리 중(유효성 확인)",count:__cs[6],color:"#0B5CAB",qtab:"chg"});
     var mix=__chgData.filter(function(c){return c.type==="고객REV"&&(!c.doneDate||!String(c.doneDate).trim())&&(!c.stockAction||c.stockAction==="구재고 소진"||c.stockAction==="선별 사용");}); if(mix.length) items.push({icon:"🔀",title:"구/신 도면 혼입주의",count:mix.length,color:"#8A1F1F",qtab:"chg"});
   } }catch(e){}
-  try{ if(typeof __eduData!=="undefined"&&__eduData&&__eduData.certs){ var re=0; __eduData.certs.forEach(function(c){ if(!c.date) return; var per=Number(c.period)||1; var due=qmsAddMonths_(c.date,per*12); var dl=qmsDaysLeft_(due); if(dl!==null&&dl<=30) re++; }); if(re) items.push({icon:"👥",title:"자격 재인증 임박(30일)",count:re,color:"#0B5CAB",view:"edu"}); } }catch(e){}
+  try{ if(typeof __eduData!=="undefined"&&__eduData&&__eduData.certs){ var re=0; __eduData.certs.forEach(function(c){ if(!c.date || eduGone_(c.target)) return; var per=Number(c.period)||1; var due=qmsAddMonths_(c.date,per*12); var dl=qmsDaysLeft_(due); if(dl!==null&&dl<=30) re++; }); if(re) items.push({icon:"👥",title:"자격 재인증 임박(30일)",count:re,color:"#0B5CAB",view:"edu"}); var ne=eduTodo_().filter(function(p){ return !p.auto && eduDd_(p.date)!==null && eduDd_(p.date)<=14; }).length; if(ne) items.push({icon:"👥",title:"교육 예정(14일)",count:ne,color:"#0B5CAB",view:"edu"}); } }catch(e){}
   try{ if(typeof instrData!=="undefined"&&Array.isArray(instrData)){ var cal=0; instrData.forEach(function(r){ if(!r||!r.lastCal) return; var mo=qmsParseMonths_(r.cycle); if(!mo) return; var due=qmsAddMonths_(r.lastCal,mo); var dl=qmsDaysLeft_(due); if(dl!==null&&dl<=30) cal++; }); if(cal) items.push({icon:"🔧",title:"검교정 만료 임박(30일)",count:cal,color:"#7A5C00",view:"instr"}); } }catch(e){}
   return items;
 }
@@ -26976,7 +27077,7 @@ function qmsDataScan_(){
   var cert=[];
   try{
     if(typeof __eduData!=="undefined" && __eduData && __eduData.certs){
-      __eduData.certs.forEach(function(c){ if(!c || !c.date) return; var per=parseInt(c.period,10)||0; if(!per) return;
+      __eduData.certs.forEach(function(c){ if(!c || !c.date || eduGone_(c.target)) return; var per=parseInt(c.period,10)||0; if(!per) return;
         var due=(typeof qmsAddMonths_==="function")?qmsAddMonths_(c.date, per*12):null; var dl=(typeof qmsDaysLeft_==="function")?qmsDaysLeft_(due):null;
         if(dl!==null && dl<0) cert.push({who:(c.target||"")+" · "+(c.equip||""), msg:"재인증 만료 ("+Math.abs(dl)+"일 초과, 기한 "+due+")"});
         else if(dl!==null && dl<=30) cert.push({who:(c.target||"")+" · "+(c.equip||""), msg:"재인증 임박 ("+dl+"일 남음, 기한 "+due+")"});
@@ -43421,7 +43522,9 @@ var QMS_REV_LOG = [
   { rev:"10.25", date:"2026-12-31", items:[
     ["교육/자격","교육/자격을 품질분석 › 품질도구에서 빼서 상단 메뉴의 검토 옆으로 옮김. 누르면 바로 열림 (기록·권한은 그대로)"],
     ["LOT 출하판정","검사일보에 부적합이 저장되면 LOT 출하정지를 자동 등록하고, 조치완료일이 들어오면 그 날짜로 자동 해제. 조치완료일을 지우면 다시 정지"],
-    ["LOT 출하판정","얼룩·변색·도금 등 업체 후처리 부적합은 그 제품만 개별 정지. 함께 정지할 제품은 [LOT 지정]에서 같은 입고일자(수입검사일) 제품 중에 고르거나 도번·S/N을 직접 입력"]
+    ["LOT 출하판정","얼룩·변색·도금 등 업체 후처리 부적합은 그 제품만 개별 정지. 함께 정지할 제품은 [LOT 지정]에서 같은 입고일자(수입검사일) 제품 중에 고르거나 도번·S/N을 직접 입력"],
+    ["교육/자격","사람별로 받은 인증, 받은 날, 재인증 날짜를 한 표로 표시. 품질·현장별로 다음에 할 교육을 맨 위에 안내하고, 올해와 내년 교육을 월별로 나란히 표시"],
+    ["교육/자격","[입사자 등록]은 신입 교육 일정을 자동으로 넣고, [퇴사 처리]는 기록은 남긴 채 현황·알림에서 뺌. [완료 처리]로 이력과 인증일을 함께 기록"]
   ]},
   { rev:"10.25", date:"2026-12-30", items:[
     ["MAIN","최종납기 옆에 [ORDER NO 숨기기] 입력칸과 [숨기기 해제] 버튼 다시 넣음 — 26-175처럼 넣고 Enter를 누르면 그 번호의 주문이 모두 숨겨짐"],
